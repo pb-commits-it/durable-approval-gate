@@ -1,0 +1,47 @@
+"""Fixed design values, and the operational values that are still to be measured (project ADR 0014).
+
+Fixed design values come from the architecture and don't change with measurement: policy v1 and its $500.00
+threshold. Everything else here is a conservative starting value, labelled ``to_be_measured``, with the real
+failure it guards against. When a measurement exists, the value changes here together with its evidence.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+POLICY_VERSION = "v1"
+THRESHOLD_CENTS = 50_000
+CURRENCY = "USD"
+SCHEMA_MAJOR = 1
+
+
+@dataclass(frozen=True)
+class Tunable:
+    name: str
+    value: int
+    unit: str
+    guards_against: str
+    to_be_measured: bool = True
+
+
+BUSY_TIMEOUT = Tunable(
+    "busy_timeout",
+    2_000,
+    "ms",
+    "a writer waiting forever behind another writer; past this the request gets a retryable 503",
+)
+READ_PAGE_LIMIT = Tunable(
+    "read_page_limit",
+    100,
+    "rows",
+    "one read holding a snapshot (and the WAL) open while it serialises a large result",
+)
+EVENT_DETAIL_BYTES = Tunable(
+    "event_detail_bytes",
+    2_048,
+    "bytes",
+    "event rows growing without bound; the schema's CHECK enforces the same limit",
+    to_be_measured=False,
+)
+
+ALL: tuple[Tunable, ...] = (BUSY_TIMEOUT, READ_PAGE_LIMIT, EVENT_DETAIL_BYTES)
