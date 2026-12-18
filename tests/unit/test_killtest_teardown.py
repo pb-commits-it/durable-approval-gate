@@ -47,3 +47,25 @@ async def test_cancelling_the_teardown_itself_is_passed_on() -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_a_teardown_only_failure_is_diagnosed_while_the_coordinator_is_still_open() -> None:
+    broken, later = Stub(RuntimeError("x")), Stub(RuntimeError("y"))
+    seen: list[tuple[bool, bool]] = []
+    errors = await stop_all(
+        [broken, later], on_first_failure=lambda: seen.append((broken._conn is not None, later._conn is not None))
+    )
+    assert errors == ["teardown: RuntimeError: x", "teardown: RuntimeError: y"]
+    assert seen == [(True, True)]  # once, before either was closed
+    assert broken._conn is None and later._conn is None
+
+
+async def test_a_failing_diagnosis_still_closes_the_coordinator() -> None:
+    broken = Stub(RuntimeError("x"))
+
+    def boom() -> None:
+        raise ValueError("diagnosis failed")
+
+    with pytest.raises(ValueError):
+        await stop_all([broken], on_first_failure=boom)
+    assert broken._conn is None

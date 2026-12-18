@@ -150,9 +150,8 @@ async def harness(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterat
         call_failed = rep is None or not rep.passed
         if call_failed:
             h.diagnose()  # before the stop below kills the workers
-        teardown_errors = await stop_all(h.coordinators)
-        if teardown_errors and not call_failed:
-            h.diagnose()
+        # A failure only in teardown is diagnosed at that point, before stop_all closes the failed coordinator.
+        teardown_errors = await stop_all(h.coordinators, on_first_failure=None if call_failed else h.diagnose)
         passed = not call_failed and not teardown_errors
         error = None
         if not passed:
