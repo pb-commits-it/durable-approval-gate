@@ -21,7 +21,7 @@ env:
 
 jobs:
   identity-attribution:
-    name: identity and attribution
+    name: attribution-identity
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,7 +46,7 @@ jobs:
         run: scripts/ci/check-history.sh
 
   secret-scan:
-    name: secret scan
+    name: secret-scan
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +57,20 @@ jobs:
         run: scripts/ci/install-gitleaks.sh
       - name: Scan the full history
         run: gitleaks git --no-banner --redact --exit-code 1 .
+
+  policy:
+    name: policy
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: The workflows follow the repository's CI rules (pinned actions, permissions, hosted runners)
+        run: uv run --locked python -m tools.check_workflows
 
   lint:
     name: lint
@@ -120,7 +134,7 @@ jobs:
         run: uv run --locked python -m tools.check_release dist/*.whl
 
   killtest:
-    name: kill tests (Linux, ext4)
+    name: killtest
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
