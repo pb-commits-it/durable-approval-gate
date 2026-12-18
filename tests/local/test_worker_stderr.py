@@ -69,3 +69,18 @@ def test_a_stuck_worker_dumps_its_stack_to_its_file(tmp_path: Path) -> None:
         p.wait(timeout=10)
     text = path.read_text()
     assert '"event": "pause_point_reached"' in text and "paused_worker.py" in text
+
+
+def test_the_redirect_keeps_stderr_when_the_file_opens_as_descriptor_2(tmp_path: Path) -> None:
+    """Started with stderr closed, the worker's file opens as descriptor 2; the redirect must not close it again."""
+    code = (
+        "import os, sys\n"
+        "os.close(2)\n"
+        "from tests.killtest import paused_worker\n"
+        "paused_worker.diagnostics(['--instance', 'w-fd2'])\n"
+        "paused_worker.log(event='still_writing')\n"
+    )
+    env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(ROOT), "KILLTEST_STDERR_DIR": str(tmp_path)}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, timeout=60)
+    assert done.returncode == 0
+    assert '"event": "still_writing"' in (tmp_path / "w-fd2.stderr").read_text()
