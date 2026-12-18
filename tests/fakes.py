@@ -134,7 +134,7 @@ class InProcessSupervisor:
         return self._finish(child, 9, None)
 
     async def wait_exit(self, child: Any, timeout_ms: int | None = None) -> WorkerExit:
-        result: WorkerExit = await child.exited
+        result: WorkerExit = await asyncio.shield(child.exited)  # as the real supervisor: never cancel the exit
         return result
 
     def wake(self, sandbox_id: str, generation: int) -> None:
