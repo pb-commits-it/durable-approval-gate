@@ -5,7 +5,7 @@ A local run of the whole service (the API, the session authority, the real pidfd
 ## Needs
 
 - Linux with pidfd (kernel 5.3 or later; `os.pidfd_open` present). On macOS the service runs, but no worker can start, by design (ADR 0005, 0013): kill and restart refuse, the seed's policy approvals stay `Approved`, and a reset with approved work waits in `closing` (with an alarm, and no breaker count) until a worker could drain it.
-- `uv` 0.9.26 and, for the console, Node 24.8.0. `uv` installs the pinned Python 3.12.12 itself.
+- `uv` 0.9.26 and, for the console, Node 24.8.0. `uv` installs the pinned Python 3.12.16 itself.
 - A checkout of this repository at the commit being shown.
 
 ## Start
