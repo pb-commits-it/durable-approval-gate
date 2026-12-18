@@ -1,0 +1,181 @@
+/* ---- logos ---- */
+.ck-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  line-height: 0;
+}
+.ck-logo svg {
+  flex: none;
+}
+.ck-logo-words {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.36em;
+}
+
+/* ---- hub bar: @field-kit/design's (css/hub-bar.css); this only keeps its wrapper out of the layout ---- */
+.hub-wrap {
+  display: contents;
+}
+
+/* ---- client bar: Cotter & Key's own app bar ---- */
+.ck-bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: stretch;
+  gap: 28px;
+  height: var(--bar-h);
+  padding: 0 24px;
+  background: var(--ck-green);
+  color: var(--ck-paper);
+  box-shadow: 0 1px 0 #0f2a20, 0 3px 0 rgba(21, 26, 24, 0.12);
+}
+.ck-home {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.ck-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.ck-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  color: #d5ded8;
+  font: 700 19px/1 var(--font-a-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border-bottom: 4px solid transparent;
+  border-top: 4px solid transparent;
+}
+.ck-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+.ck-tab[aria-current='page'] {
+  color: #fff;
+  border-bottom-color: var(--ck-paper);
+}
+.ck-bar :focus-visible {
+  --focus: #f2c12e;
+  outline-offset: -3px;
+}
+.ck-bar-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #cbd6cf;
+  font: 600 14px/1 var(--font-a-text);
+  letter-spacing: 0.02em;
+}
+.ck-bar-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #6fd39a;
+  box-shadow: 0 0 0 2px rgba(111, 211, 154, 0.25);
+}
+
+/* ---- footer ---- */
+.hub-foot {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr) auto;
+  gap: 40px;
+  align-items: start;
+  padding: 40px 24px 44px;
+  background: var(--f-ink);
+  color: var(--f-on-ink);
+  font: 400 14px/1.55 var(--font-hub);
+}
+.hub-foot-mark {
+  display: grid;
+  gap: 12px;
+}
+.hub-foot-line {
+  color: var(--f-on-ink-dim);
+  max-width: 26em;
+}
+.hub-foot-fine {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  color: #c6c9cd;
+  max-width: 44em;
+}
+.hub-foot-fine .fk-plate {
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  line-height: 1.3;
+}
+.hub-foot-nav {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.hub-foot-nav a {
+  color: var(--f-on-ink);
+  text-underline-offset: 3px;
+  text-decoration-color: #6a7077;
+}
+.hub-foot-nav a:hover {
+  text-decoration-color: var(--f-signal);
+}
+
+/* ---- phone ---- */
+@media (max-width: 899px) {
+  :root {
+    --chrome-h: 40px;
+    --bar-h: 50px;
+  }
+  .ck-bar {
+    gap: 10px;
+    padding: 0 10px 0 12px;
+  }
+  .ck-tabs {
+    gap: 0;
+    margin-left: auto;
+  }
+  .ck-tab {
+    padding: 0 9px;
+    font-size: 16px;
+    letter-spacing: 0.05em;
+  }
+  .ck-bar .ck-bar-note {
+    display: none;
+  }
+  .labels-strip {
+    display: flex;
+  }
+  .hub-foot {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 32px 18px 40px;
+  }
+}
+
+/* The labels every screen carries; on phones they sit in a strip under the client bar. */
+.labels-strip {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 12px;
+  background: var(--ck-green-ink);
+  color: #e3ebe6;
+  font: 600 12.5px/1.3 var(--font-a-text);
+  letter-spacing: 0.02em;
+}
+@media (max-width: 899px) {
+  .labels-strip {
+    display: flex;
+  }
+}

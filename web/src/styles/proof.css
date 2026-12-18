@@ -1,0 +1,275 @@
+.proof {
+  padding: 40px 24px 64px;
+  background-color: #dfe3dc;
+  background-image: repeating-linear-gradient(90deg, rgba(21, 26, 24, 0.035) 0 1px, transparent 1px 6px);
+}
+.sheet {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 44px 52px 52px;
+  background: #fff;
+  border: 2px solid var(--ck-ink);
+  box-shadow: 8px 8px 0 rgba(21, 26, 24, 0.85);
+}
+.sheet-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 36px;
+  padding-bottom: 28px;
+  border-bottom: 4px solid var(--ck-ink);
+}
+.sheet-title {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.sheet-h {
+  font: 900 92px/0.86 var(--font-a-display);
+  text-transform: uppercase;
+}
+.sheet-h:focus {
+  outline: none;
+}
+.sheet-lead {
+  max-width: 36em;
+  font-size: 18px;
+  line-height: 1.55;
+}
+.title-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-self: start;
+  border: 2px solid var(--ck-ink);
+}
+.title-block > div {
+  padding: 9px 12px 10px;
+  border-right: 1.5px solid var(--ck-ink);
+  border-bottom: 1.5px solid var(--ck-ink);
+}
+.title-block > div:nth-child(2n) {
+  border-right: 0;
+}
+.title-block > .tb-wide {
+  grid-column: 1 / -1;
+  border-right: 0;
+  border-bottom: 0;
+}
+.title-block dt {
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ck-steel);
+}
+.title-block dd {
+  margin-top: 5px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.title-block dd.mono {
+  font-size: 12px;
+}
+/* the one status on the page, stated once and plainly */
+.no-results {
+  margin-top: 26px;
+  padding: 14px 18px 13px;
+  border: 2px solid var(--ck-ink);
+  border-left-width: 10px;
+  font: 860 30px/1.05 var(--font-a-display);
+  text-transform: uppercase;
+}
+.method {
+  max-width: 48em;
+  margin: 16px 0 10px;
+  font-size: 16px;
+  color: #2b322f;
+}
+
+.matrix {
+  margin-top: 36px;
+}
+.matrix-h {
+  font: 860 32px/1 var(--font-a-display);
+  text-transform: uppercase;
+}
+.matrix-note {
+  margin: 8px 0 12px;
+  color: var(--ck-steel);
+  font-size: 15.5px;
+}
+/* the same columns in every table, so cases line up from one table to the next */
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 15px;
+}
+.report-table thead th:first-child {
+  width: 60px;
+}
+.report-table thead th:nth-child(2) {
+  width: 46%;
+}
+.report-table th,
+.report-table td {
+  padding: 9px 10px 9px 0;
+  border-bottom: 1px solid var(--ck-rule);
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.4;
+}
+.report-table thead th {
+  border-bottom: 2px solid var(--ck-ink);
+  font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ck-steel);
+}
+.report-table tbody th {
+  width: 60px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.proof-low {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 40px;
+  margin-top: 44px;
+}
+.inv-list {
+  display: grid;
+  margin-top: 14px;
+  border-top: 2px solid var(--ck-ink);
+}
+.inv-list li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ck-rule);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.inv-n {
+  font-size: 12px;
+  font-weight: 600;
+  padding-top: 2px;
+}
+.receipt-s {
+  font-weight: 600;
+}
+.field-list {
+  display: grid;
+  margin-top: 12px;
+  border-top: 2px solid var(--ck-ink);
+}
+.field-list > div {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ck-rule);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.field-list dt {
+  padding-top: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 899px) {
+  .proof {
+    padding: 14px 10px 40px;
+  }
+  .sheet {
+    padding: 22px 16px 28px;
+    box-shadow: 4px 4px 0 rgba(21, 26, 24, 0.85);
+  }
+  .sheet-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .sheet-h {
+    font-size: 56px;
+  }
+  .sheet-lead {
+    font-size: 16px;
+  }
+  .title-block {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .no-results {
+    font-size: 24px;
+    padding: 12px 14px 11px;
+  }
+  .matrix-h {
+    font-size: 26px;
+  }
+  .report-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .report-table,
+  .report-table tbody,
+  .report-table tr {
+    display: block;
+    table-layout: auto;
+  }
+  .report-table tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1.5px solid var(--ck-ink);
+  }
+  .report-table th,
+  .report-table td {
+    border: 0;
+    padding: 2px 0;
+  }
+  .report-table tbody th {
+    grid-row: 1 / 3;
+    width: auto;
+  }
+  .report-table td[data-k='Scenario'] {
+    font-weight: 600;
+  }
+  .report-table td[data-k='Expected'] {
+    grid-column: 2;
+    color: #2b322f;
+  }
+  .proof-low {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .inv-list li {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .field-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+/* Results from CI receipts (approval-gate.proof.v1), and anything that stopped the file being used. */
+.proof-problems {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 2px solid var(--ck-stop);
+  background: #fff;
+  font-size: 15px;
+}
+.fail-list {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.ci-link {
+  color: var(--ck-green-ink);
+}
