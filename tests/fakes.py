@@ -31,11 +31,14 @@ class FakeChild:
     exited: asyncio.Future[WorkerExit]
     task: asyncio.Task[None] | None = None
     why: str = "exited"
+    started_at: str = field(default_factory=utc_now)
     settled: list[str] = field(default_factory=list)
 
 
 class InProcessSupervisor:
     def __init__(self, *, demo_slots: int = 4, recovery_slots: int = 2) -> None:
+        self.on_exit: Any = None
+        self._tasks: set[asyncio.Task[None]] = set()
         self.slots = Slots(demo_slots, recovery_slots)
         self.registry: dict[tuple[str, int, Kind], FakeChild] = {}
         self.failing: set[str] = set()  # sandboxes whose drain workers exit 75
@@ -95,6 +98,10 @@ class InProcessSupervisor:
         del self.registry[(child.sandbox_id, child.generation, child.kind)]
         self.slots.release(child.kind)
         child.exited.set_result(exit_)
+        if self.on_exit is not None:
+            task = asyncio.get_running_loop().create_task(self.on_exit(child, exit_))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
         return exit_
 
     async def kill(self, sandbox_id: str, generation: int, *, kind: Kind = "demo", why: str) -> WorkerExit:

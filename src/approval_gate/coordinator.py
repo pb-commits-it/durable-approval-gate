@@ -35,7 +35,7 @@ from typing import Any, Literal, Protocol
 from . import config, db
 from .ledger import Ledger, utc_now
 from .seed import CLIENT_A, SeedData
-from .supervisor import Child, Kind, NoLiveWorker, SlotsFull, WorkerExit
+from .supervisor import Child, Kind, NoLiveWorker, PidfdUnavailable, SlotsFull, WorkerExit
 
 Status = Literal["open", "closing", "inactive", "breaker_open"]
 
@@ -411,6 +411,15 @@ class Coordinator:
             except SlotsFull:
                 await asyncio.sleep(self.drain_backoff_ms / 1000)
                 continue
+            except PidfdUnavailable as exc:
+                # No fallback (D5): without pidfd no worker can drain. Accepted work stays Approved, and the
+                # sandbox's breaker opens with the reason, so health and the console report it.
+                self.alarm("worker_control_unavailable", sandbox_id, str(exc))
+                failures = self._record_failure(sandbox_id, f"PidfdUnavailable: {exc}")
+                if failures >= self.breaker_failures:
+                    return False
+                await asyncio.sleep(self.drain_backoff_ms * 2 ** (failures - 1) / 1000)
+                continue
             exit_ = await child.exited
             if exit_.code == 0:
                 self._record_success(sandbox_id)
@@ -479,15 +488,28 @@ class Coordinator:
 
     # ---- demo leases and worker controls ------------------------------------------------------------------------
 
-    async def start_demo(self, sandbox: Sandbox, *, now: str | None = None) -> tuple[Lease, Child]:
-        """Grant a finite crash-demo lease and start its dedicated worker."""
+    async def start_demo(
+        self, sandbox: Sandbox, *, source: tuple[str, str] = ("local", "local"), now: str | None = None
+    ) -> tuple[Lease, Child | None]:
+        """Grant a finite crash-demo lease and start its dedicated worker.
+
+        With no free demo slot the lease is queued (the worker is ``None``) and started when a slot frees.
+        ``source`` holds keyed hashes of the visitor's address and prefix, never the raw address.
+        """
         now = now or utc_now()
         g = await self.admit_mutation(sandbox, now=now)
         current = self.lease(sandbox.sandbox_id)
+        if current is not None and current.state == "queued":
+            return current, None
         if current is not None and current.state == "active" and current.deadline > now:
             raise LeaseRefused("lease_already_active")
-        child = await self.supervisor.spawn(sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g))
         lease_id = f"ls-{secrets.token_hex(6)}"
+        try:
+            child: Child | None = await self.supervisor.spawn(
+                sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
+            )
+        except SlotsFull:
+            child = None
         with self._write() as c:
             c.execute(
                 "UPDATE demo_lease SET state = 'ended', ended_at = ?"
@@ -496,12 +518,48 @@ class Coordinator:
             )
             c.execute(
                 "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix, state,"
-                " deadline, created_at) VALUES (?, ?, ?, 'local', 'local', 'active', ?, ?)",
-                (lease_id, sandbox.sandbox_id, g, _plus(now, self.lease_s), now),
+                " deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    lease_id,
+                    sandbox.sandbox_id,
+                    g,
+                    source[0],
+                    source[1],
+                    "active" if child else "queued",
+                    _plus(now, self.lease_s),
+                    now,
+                ),
             )
         lease = self.lease(sandbox.sandbox_id)
         assert lease is not None
         return lease, child
+
+    async def on_worker_exit(self, child: Child, exit_: WorkerExit) -> None:
+        """Supervisor callback: a freed demo slot goes to the oldest queued lease."""
+        if child.kind == "demo":
+            await self.promote_queued()
+
+    async def promote_queued(self, *, now: str | None = None) -> int:
+        now = now or utc_now()
+        started = 0
+        with db.read(self.conn):
+            queued = self.conn.execute(
+                "SELECT l.lease_id, l.sandbox_id, l.generation FROM demo_lease l JOIN sandbox s"
+                " ON s.sandbox_id = l.sandbox_id WHERE l.state = 'queued' AND s.status = 'open'"
+                " AND s.active_generation = l.generation ORDER BY l.created_at, l.rowid"
+            ).fetchall()
+        for lease_id, sandbox_id, g in queued:
+            try:
+                await self.supervisor.spawn(sandbox_id, g, "demo", self.ledger_path(sandbox_id, g))
+            except SlotsFull:
+                break
+            with self._write() as c:
+                c.execute(
+                    "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'",
+                    (_plus(now, self.lease_s), lease_id),
+                )
+            started += 1
+        return started
 
     def _active_lease(self, sandbox: Sandbox, now: str) -> Lease:
         lease = self.lease(sandbox.sandbox_id)

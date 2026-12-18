@@ -105,6 +105,69 @@ RETENTION = Tunable(
     "closed generations' files accumulating on disk; receipts stay readable until this has passed",
 )
 
+SESSION_LIFETIME = Tunable(
+    "session_lifetime",
+    3_600,
+    "s",
+    "a visitor cookie granting access indefinitely; it is not renewed by use",
+)
+MINT_PER_ADDRESS = Tunable(
+    "mint_per_address",
+    10,
+    "sessions per window",
+    "one address minting sessions to reset its budgets by dropping cookies",
+)
+MINT_PER_PREFIX = Tunable(
+    "mint_per_prefix",
+    40,
+    "sessions per window",
+    "one network (IPv4 /24, IPv6 /56) filling the session registry",
+)
+MINT_AGGREGATE = Tunable(
+    "mint_aggregate",
+    400,
+    "sessions per window",
+    "the registry and its disk growing faster than the sweep removes expired sessions",
+)
+MINT_WINDOW = Tunable("mint_window", 3_600, "s", "budget counters that never reset or reset too often")
+BODY_LIMIT = Tunable(
+    "body_limit",
+    2_048,
+    "bytes",
+    "large request bodies tying up memory on the shared host; larger bodies get 413 before parsing",
+)
+SSE_POLL = Tunable(
+    "sse_poll",
+    500,
+    "ms",
+    "an event stream reading the database in a tight loop; each push is a fresh bounded read",
+)
+SSE_PER_SESSION = Tunable(
+    "sse_per_session",
+    2,
+    "streams",
+    "one visitor holding many open event streams",
+)
+SSE_TOTAL = Tunable("sse_total", 200, "streams", "open event streams exhausting descriptors or memory")
+POW_WATERMARK = Tunable(
+    "pow_watermark",
+    50,
+    "percent of demo slots in use",
+    "demo slots being taken by automated requests; above this, a demo lease needs a small proof of work",
+)
+POW_BITS = Tunable(
+    "pow_bits",
+    18,
+    "leading zero bits",
+    "a challenge so cheap it deters nothing, or so costly it locks out slow phones",
+)
+DISK_HIGH_WATER = Tunable(
+    "disk_high_water",
+    512,
+    "MiB free",
+    "the state disk filling up; below this, new sandboxes are refused globally (503)",
+)
+
 ALL: tuple[Tunable, ...] = (
     BUSY_TIMEOUT,
     READ_PAGE_LIMIT,
@@ -119,4 +182,16 @@ ALL: tuple[Tunable, ...] = (
     LEASE_SECONDS,
     VISITOR_LIFETIME,
     RETENTION,
+    SESSION_LIFETIME,
+    MINT_PER_ADDRESS,
+    MINT_PER_PREFIX,
+    MINT_AGGREGATE,
+    MINT_WINDOW,
+    BODY_LIMIT,
+    SSE_POLL,
+    SSE_PER_SESSION,
+    SSE_TOTAL,
+    POW_WATERMARK,
+    POW_BITS,
+    DISK_HIGH_WATER,
 )

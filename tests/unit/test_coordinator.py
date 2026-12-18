@@ -257,3 +257,25 @@ async def test_reconcile_finishes_an_interrupted_creation(tmp_path: Path) -> Non
     with Ledger.open(again.ledger_path("sbx-half", 1)) as led:
         assert led.meta().sandbox_id == "sbx-half"
     await again.stop()
+
+
+async def test_without_pidfd_a_drain_opens_the_breaker_and_keeps_the_work(tmp_path: Path) -> None:
+    from approval_gate.supervisor import PidfdUnavailable
+
+    sup = InProcessSupervisor()
+
+    async def refuse(*a: object, **k: object) -> object:
+        raise PidfdUnavailable("pidfd is not available here")
+
+    sup.spawn = refuse  # type: ignore[method-assign]
+    c = make(tmp_path, sup, drain_backoff_ms=1)
+    s, _ = await c.create_sandbox("h")
+    _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    assert c.sandbox(s.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert any(a["kind"] == "worker_control_unavailable" for a in c.alarms)
+    with c.open_ledger(s.sandbox_id, 1) as led:
+        assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
+        assert led.meta().admission_closed  # closure step 1 committed; the drain waits for a worker
+    await c.stop()
