@@ -201,6 +201,9 @@ def test_an_exception_before_commit_writes_nothing(led: Ledger) -> None:
     w = start_worker(led)
 
     class Boom:
+        def before_begin(self) -> None:
+            pass
+
         def before_commit(self, action_id: str) -> None:
             raise RuntimeError("stopped at apply.before_commit")
 

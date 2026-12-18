@@ -17,6 +17,7 @@ dev = [
     "PyYAML==6.0.5",
     "types-PyYAML==6.0.12.20261217",
     "hypothesis==6.177.1",
+    "pytest-asyncio==1.5.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -29,6 +30,8 @@ python-preference = "only-managed"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
   "linux_only: needs Linux kernel features (pidfd); skipped on other systems, and reported as skipped",
 ]
@@ -45,4 +48,5 @@ allowed-confusables = ["×"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
+platform = "linux"  # the service targets Linux; pidfd APIs are Linux-only in the stubs
 files = ["src/approval_gate", "tests", "tools"]

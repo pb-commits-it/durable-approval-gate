@@ -44,4 +44,79 @@ EVENT_DETAIL_BYTES = Tunable(
     to_be_measured=False,
 )
 
-ALL: tuple[Tunable, ...] = (BUSY_TIMEOUT, READ_PAGE_LIMIT, EVENT_DETAIL_BYTES)
+DEMO_SLOTS = Tunable(
+    "demo_slots",
+    4,
+    "workers",
+    "crash-demo workers using up the service's memory and task budget; above this, demo leases queue",
+)
+RECOVERY_SLOTS = Tunable(
+    "recovery_slots",
+    2,
+    "workers",
+    "drains starved by demo leases; recovery slots are reserved and demo leases can never take them",
+)
+EXIT_OBSERVE_TIMEOUT = Tunable(
+    "exit_observe_timeout",
+    5_000,
+    "ms",
+    "a kill whose exit is never observed being reported as done; past this the demo is reported incomplete",
+)
+WORKER_POLL = Tunable(
+    "worker_poll",
+    1_000,
+    "ms",
+    "a demo worker missing a wake-up (for example after a coordinator restart) and leaving an approval unsettled",
+)
+BREAKER_FAILURES = Tunable(
+    "breaker_failures",
+    3,
+    "consecutive failed worker runs",
+    "one sandbox's failing drain retrying forever and taking the recovery slot from other sandboxes",
+)
+DRAIN_BACKOFF = Tunable(
+    "drain_backoff",
+    500,
+    "ms, doubled per consecutive failure",
+    "a failing drain respawning in a tight loop",
+)
+CHECKPOINT_RETRY = Tunable(
+    "checkpoint_retry",
+    200,
+    "ms",
+    "a closure giving up on a busy WAL checkpoint instead of retrying after the reader closes",
+)
+LEASE_SECONDS = Tunable(
+    "lease_seconds",
+    600,
+    "s",
+    "one visitor holding a crash-demo worker indefinitely",
+)
+VISITOR_LIFETIME = Tunable(
+    "visitor_lifetime",
+    3_600,
+    "s",
+    "abandoned sandboxes accumulating; at the deadline the sandbox closes, drains and goes inactive",
+)
+RETENTION = Tunable(
+    "receipt_retention",
+    86_400,
+    "s after settlement",
+    "closed generations' files accumulating on disk; receipts stay readable until this has passed",
+)
+
+ALL: tuple[Tunable, ...] = (
+    BUSY_TIMEOUT,
+    READ_PAGE_LIMIT,
+    EVENT_DETAIL_BYTES,
+    DEMO_SLOTS,
+    RECOVERY_SLOTS,
+    EXIT_OBSERVE_TIMEOUT,
+    WORKER_POLL,
+    BREAKER_FAILURES,
+    DRAIN_BACKOFF,
+    CHECKPOINT_RETRY,
+    LEASE_SECONDS,
+    VISITOR_LIFETIME,
+    RETENTION,
+)

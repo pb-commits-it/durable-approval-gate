@@ -1,0 +1,258 @@
+"""Coordinator logic (closure order, lazy generations, breaker, leases, reconciliation) on any system.
+
+Workers here are the in-process test double; real processes and pidfds are covered by tests/killtest on Linux.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from approval_gate.coordinator import AdmissionRefused, Coordinator, LeaseRefused, _plus
+from approval_gate.ledger import Ledger, utc_now
+from approval_gate.supervisor import NoLiveWorker
+from tests.fakes import InProcessSupervisor
+
+
+def make(tmp_path: Path, sup: InProcessSupervisor | None = None, **kw: int) -> Coordinator:
+    c = Coordinator(tmp_path / "state", supervisor=sup or InProcessSupervisor(), **kw)  # type: ignore[arg-type]
+    c.open()
+    return c
+
+
+@pytest.fixture
+async def coord(tmp_path: Path) -> AsyncIterator[Coordinator]:
+    c = make(tmp_path)
+    yield c
+    await c.stop()
+
+
+def waiting_and_approved(c: Coordinator, sandbox_id: str, g: int) -> tuple[str, str]:
+    """Approve one Waiting action; return (still waiting id, approved id)."""
+    with c.open_ledger(sandbox_id, g) as led:
+        waiting = led.actions(state="Waiting")
+        a = waiting[0]
+        d = led.approve(a.action_id, generation=g, payload_digest=a.payload_digest, now=utc_now())
+        assert d.outcome == "approved"
+        return waiting[1].action_id, a.action_id
+
+
+async def test_sandbox_creation_is_once_per_session(coord: Coordinator) -> None:
+    s, created = await coord.create_sandbox("hash-a")
+    again, created_again = await coord.create_sandbox("hash-a")
+    assert created and not created_again and again.sandbox_id == s.sandbox_id
+    row = coord.generation(s.sandbox_id, 1)
+    assert row is not None and row.file_state == "ready"
+    assert coord.ledger_path(s.sandbox_id, 1).exists()
+
+
+async def test_reset_runs_the_five_steps_and_creates_the_next_file_lazily(coord: Coordinator) -> None:
+    s, _ = await coord.create_sandbox("h")
+    waiting_id, approved_id = waiting_and_approved(coord, s.sandbox_id, 1)
+    await coord.request_closure(s.sandbox_id, "reset")
+    assert coord.sandbox(s.sandbox_id).status == "closing"  # type: ignore[union-attr]
+    await coord.wait_closure(s.sandbox_id)
+    with coord.open_ledger(s.sandbox_id, 1) as led:
+        assert led.meta().admission_closed
+        assert led.action(waiting_id).state == "Expired"  # type: ignore[union-attr]
+        assert led.action(approved_id).state == "Applied"  # type: ignore[union-attr]
+        assert led.invariants(drained=True, acknowledged=[approved_id]) == []
+    row = coord.generation(s.sandbox_id, 1)
+    assert row is not None and row.file_state == "drained" and row.checkpointed_at is not None
+    wal = Path(str(coord.ledger_path(s.sandbox_id, 1)) + "-wal")
+    assert not wal.exists() or wal.stat().st_size == 0  # truncated (SQLite removes it when the last reader closes)
+    after = coord.sandbox(s.sandbox_id)
+    assert after is not None and after.active_generation == 2 and after.status == "open"
+    assert coord.generation(s.sandbox_id, 2) is None and not coord.ledger_path(s.sandbox_id, 2).exists()
+    assert await coord.admit_mutation(after) == 2
+    assert coord.ledger_path(s.sandbox_id, 2).exists()
+
+
+async def test_closure_refuses_new_work_while_closing(tmp_path: Path) -> None:
+    sup = InProcessSupervisor()
+    sup.failing.add("never")
+    c = make(tmp_path, sup)
+    s, _ = await c.create_sandbox("h")
+    await c.request_closure(s.sandbox_id, "reset")
+    closing = c.sandbox(s.sandbox_id)
+    assert closing is not None and closing.status == "closing"
+    with pytest.raises(AdmissionRefused, match="closing"):
+        c.check_admission(closing)
+    await c.wait_closure(s.sandbox_id)
+    await c.stop()
+
+
+async def test_expiry_on_tick_drains_and_retires(coord: Coordinator) -> None:
+    s, _ = await coord.create_sandbox("h")
+    _, approved_id = waiting_and_approved(coord, s.sandbox_id, 1)
+    done = await coord.tick(now=_plus(s.visitor_deadline, 1))
+    assert done["expired_sandboxes"] == 1
+    await coord.wait_closure(s.sandbox_id)
+    assert coord.sandbox(s.sandbox_id).status == "inactive"  # type: ignore[union-attr]
+    with coord.open_ledger(s.sandbox_id, 1) as led:
+        assert led.invariants(drained=True, acknowledged=[approved_id]) == []
+
+
+async def test_breaker_opens_for_one_sandbox_keeps_its_work_and_spares_others(tmp_path: Path) -> None:
+    sup = InProcessSupervisor()
+    c = make(tmp_path, sup, drain_backoff_ms=1)
+    bad, _ = await c.create_sandbox("bad")
+    good, _ = await c.create_sandbox("good")
+    sup.failing.add(bad.sandbox_id)
+    _, bad_approved = waiting_and_approved(c, bad.sandbox_id, 1)
+    _, good_approved = waiting_and_approved(c, good.sandbox_id, 1)
+    assert good_approved
+    await c.request_closure(bad.sandbox_id, "reset")
+    await c.request_closure(good.sandbox_id, "reset")
+    await asyncio.gather(c.wait_closure(bad.sandbox_id), c.wait_closure(good.sandbox_id))
+    assert c.sandbox(bad.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert c.breaker(bad.sandbox_id)["failures"] == c.breaker_failures
+    assert any(a["kind"] == "breaker_open" for a in c.alarms)
+    with c.open_ledger(bad.sandbox_id, 1) as led:
+        assert led.action(bad_approved).state == "Approved"  # type: ignore[union-attr]  # kept, not conflicted
+        assert led.totals()["receipts"]["rejected_domain_conflict"] == 0  # no drain succeeded, nothing conflicted
+    good_after = c.sandbox(good.sandbox_id)
+    assert good_after is not None and good_after.status == "open" and good_after.active_generation == 2
+    with pytest.raises(AdmissionRefused, match="breaker_open"):
+        c.check_admission(c.sandbox(bad.sandbox_id))  # type: ignore[arg-type]
+    sup.failing.clear()
+    await c.retry_breaker(bad.sandbox_id)
+    await c.wait_closure(bad.sandbox_id)
+    with c.open_ledger(bad.sandbox_id, 1) as led:
+        assert led.invariants(drained=True, acknowledged=[bad_approved]) == []
+    assert c.sandbox(bad.sandbox_id).active_generation == 2  # type: ignore[union-attr]
+    await c.stop()
+
+
+async def test_demo_lease_kill_restart_and_refusals(coord: Coordinator) -> None:
+    s, _ = await coord.create_sandbox("h")
+    with pytest.raises(LeaseRefused, match="no_active_lease"):
+        await coord.kill(s)
+    lease, _child = await coord.start_demo(s)
+    exit_ = await coord.kill(s)
+    assert exit_.signal == 9
+    with pytest.raises(NoLiveWorker):
+        await coord.kill(s)  # N1: nothing left to kill
+    await coord.restart(s)
+    with pytest.raises(LeaseRefused, match="worker_already_running"):
+        await coord.restart(s)
+    with pytest.raises(LeaseRefused, match="lease_expired"):  # N4
+        await coord.kill(s, now=_plus(lease.deadline, 1))
+
+
+async def test_held_approval_settles_on_restart(coord: Coordinator) -> None:
+    s, _ = await coord.create_sandbox("h")
+    await coord.start_demo(s)
+    await coord.kill(s)
+    _, approved_id = waiting_and_approved(coord, s.sandbox_id, 1)
+    with coord.open_ledger(s.sandbox_id, 1) as led:
+        assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
+    await coord.restart(s)
+    with coord.open_ledger(s.sandbox_id, 1) as led:
+        assert led.action(approved_id).state == "Applied"  # type: ignore[union-attr]
+        assert led.invariants(acknowledged=[approved_id]) == []
+
+
+# ---- restart reconciliation ---------------------------------------------------------------------------------------
+
+
+async def test_reconcile_resumes_an_interrupted_closure(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
+    # Interrupted right after the closure intent was recorded: nothing else happened.
+    with c._write() as w:
+        w.execute("UPDATE generation SET closure_id = 'cl-x', closure_reason = 'reset', closure_requested_at = 'x'")
+        w.execute("UPDATE sandbox SET status = 'closing'")
+    c.close()
+    again = make(tmp_path)
+    assert await again.reconcile() == []
+    await again.wait_closure(s.sandbox_id)
+    assert again.sandbox(s.sandbox_id).active_generation == 2  # type: ignore[union-attr]
+    with again.open_ledger(s.sandbox_id, 1) as led:
+        assert led.meta().closure_id == "cl-x"
+        assert led.invariants(drained=True, acknowledged=[approved_id]) == []
+    await again.stop()
+
+
+async def test_reconcile_after_closure_commit_but_before_drain(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
+    with c.open_ledger(s.sandbox_id, 1) as led:
+        led.close_admission(closure_id="cl-y", reason="reset", now=utc_now())
+    with c._write() as w:
+        w.execute("UPDATE generation SET closure_id = 'cl-y', closure_reason = 'reset', closure_requested_at = 'x'")
+        w.execute("UPDATE generation SET file_state = 'closed', closed_at = 'x'")
+        w.execute("UPDATE sandbox SET status = 'closing'")
+    c.close()
+    again = make(tmp_path)
+    await again.reconcile()
+    await again.wait_closure(s.sandbox_id)
+    with again.open_ledger(s.sandbox_id, 1) as led:
+        assert led.invariants(drained=True, acknowledged=[approved_id]) == []
+    assert again.generation(s.sandbox_id, 1).file_state == "drained"  # type: ignore[union-attr]
+    await again.stop()
+
+
+async def test_reconcile_settles_accepted_work_in_an_open_generation(tmp_path: Path) -> None:  # K5 logic
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
+    c.close()
+    again = make(tmp_path)
+    await again.reconcile()
+    await again.wait_closure(s.sandbox_id)
+    with again.open_ledger(s.sandbox_id, 1) as led:
+        assert led.action(approved_id).state == "Applied"  # type: ignore[union-attr]
+        assert led.meta().generation == 1 and not led.meta().admission_closed
+    await again.stop()
+
+
+async def test_reconcile_quarantines_an_inconsistent_pointer(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    with c._write() as w:
+        w.execute("DROP TRIGGER sandbox_pointer_advances_after_drain")
+        w.execute("UPDATE sandbox SET active_generation = 2")
+    c.close()
+    again = make(tmp_path)
+    problems = await again.reconcile()
+    assert problems and "not drained" in problems[0]
+    assert again.sandbox(s.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert any(a["kind"] == "reconcile_inconsistent" for a in again.alarms)
+    await again.stop()
+
+
+async def test_reconcile_quarantines_a_missing_file(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    c.close()
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(c.ledger_path(s.sandbox_id, 1)) + suffix).unlink(missing_ok=True)
+    again = make(tmp_path)
+    problems = await again.reconcile()
+    assert problems and "missing" in problems[0]
+    assert not again.ledger_path(s.sandbox_id, 1).exists()  # never recreated as fresh state
+    await again.stop()
+
+
+async def test_reconcile_finishes_an_interrupted_creation(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")
+    with c._write() as w:
+        w.execute("INSERT INTO sandbox VALUES ('sbx-half', 'h2', 1, 'open', ?, 'x')", (s.visitor_deadline,))
+        w.execute(
+            "INSERT INTO generation (sandbox_id, generation, file_state, created_at) VALUES ('sbx-half', 1, 'creating', 'x')"
+        )
+        w.execute("INSERT INTO breaker (sandbox_id) VALUES ('sbx-half')")
+    c.close()
+    again = make(tmp_path)
+    await again.reconcile()
+    assert again.generation("sbx-half", 1).file_state == "ready"  # type: ignore[union-attr]
+    with Ledger.open(again.ledger_path("sbx-half", 1)) as led:
+        assert led.meta().sandbox_id == "sbx-half"
+    await again.stop()

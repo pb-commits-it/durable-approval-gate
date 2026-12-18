@@ -1,0 +1,121 @@
+"""An in-process stand-in for the supervisor, for testing the coordinator's logic on any system.
+
+It starts no processes and has no pidfds; "workers" are tasks in this event loop that call the same
+``Ledger.settle_next``. Real process control is tested only by the Linux kill-test matrix (tests/killtest).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from approval_gate.ledger import Ledger, utc_now
+from approval_gate.supervisor import Kind, NoLiveWorker, Slots, WorkerExit
+
+_pids = itertools.count(700_000)
+
+
+@dataclass
+class FakeChild:
+    sandbox_id: str
+    generation: int
+    kind: Kind
+    instance_id: str
+    pid: int
+    start_ticks: int
+    worker_run_id: int
+    ledger_path: Path
+    exited: asyncio.Future[WorkerExit]
+    task: asyncio.Task[None] | None = None
+    why: str = "exited"
+    settled: list[str] = field(default_factory=list)
+
+
+class InProcessSupervisor:
+    def __init__(self, *, demo_slots: int = 4, recovery_slots: int = 2) -> None:
+        self.slots = Slots(demo_slots, recovery_slots)
+        self.registry: dict[tuple[str, int, Kind], FakeChild] = {}
+        self.failing: set[str] = set()  # sandboxes whose drain workers exit 75
+        self.spawned: list[FakeChild] = []
+
+    def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Any:
+        return self.registry.get((sandbox_id, generation, kind))
+
+    async def spawn(self, sandbox_id: str, generation: int, kind: Kind, ledger_path: Path) -> Any:
+        key = (sandbox_id, generation, kind)
+        if key in self.registry:
+            raise RuntimeError("already running")
+        self.slots.acquire(kind)
+        pid = next(_pids)
+        with Ledger.open(ledger_path) as led:
+            run_id = led.record_worker_start(instance_id=f"f-{pid}", pid=pid, start_ticks=pid, now=utc_now())
+        child = FakeChild(
+            sandbox_id,
+            generation,
+            kind,
+            f"f-{pid}",
+            pid,
+            pid,
+            run_id,
+            ledger_path,
+            asyncio.get_running_loop().create_future(),
+        )
+        self.registry[key] = child
+        self.spawned.append(child)
+        if kind == "drain":
+            child.task = asyncio.get_running_loop().create_task(self._drain(child))
+        else:
+            self._settle(child)
+        return child
+
+    def _settle(self, child: FakeChild) -> None:
+        with Ledger.open(child.ledger_path) as led:
+            while (s := led.settle_next(worker_run_id=child.worker_run_id, now=utc_now())) is not None:
+                child.settled.append(s.action_id)
+
+    async def _drain(self, child: FakeChild) -> None:
+        await asyncio.sleep(0)
+        if child.sandbox_id in self.failing:
+            self._finish(child, None, 75)
+            return
+        self._settle(child)
+        self._finish(child, None, 0)
+
+    def _finish(self, child: FakeChild, sig: int | None, code: int | None) -> WorkerExit:
+        exit_ = WorkerExit(
+            child.worker_run_id, child.instance_id, child.pid, child.start_ticks, sig, code, child.why, utc_now()
+        )
+        with Ledger.open(child.ledger_path) as led:
+            led.record_worker_exit(
+                child.worker_run_id, exit_signal=sig, exit_code=code, now=exit_.observed_at, why=child.why
+            )
+        del self.registry[(child.sandbox_id, child.generation, child.kind)]
+        self.slots.release(child.kind)
+        child.exited.set_result(exit_)
+        return exit_
+
+    async def kill(self, sandbox_id: str, generation: int, *, kind: Kind = "demo", why: str) -> WorkerExit:
+        child = self.registry.get((sandbox_id, generation, kind))
+        if child is None:
+            raise NoLiveWorker("none")
+        child.why = why
+        return self._finish(child, 9, None)
+
+    async def wait_exit(self, child: Any, timeout_ms: int | None = None) -> WorkerExit:
+        result: WorkerExit = await child.exited
+        return result
+
+    def wake(self, sandbox_id: str, generation: int) -> None:
+        child = self.registry.get((sandbox_id, generation, "demo"))
+        if child is not None:
+            self._settle(child)
+
+    async def shutdown(self) -> None:
+        for child in list(self.registry.values()):
+            if child.kind == "demo":
+                self._finish(child, 9, None)
+            elif child.task is not None:
+                await child.task

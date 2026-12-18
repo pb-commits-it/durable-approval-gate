@@ -1,0 +1,59 @@
+"""Test build of the worker: the production worker plus pause points. Never part of a release.
+
+Environment:
+- ``KILLTEST_PAUSE``: ``apply.before_begin``, ``apply.before_commit`` or ``apply.after_commit``;
+- ``KILLTEST_DIR``: where ``<point>.reached`` is written when the worker reaches the pause point; it then blocks
+  until it is killed (it never resumes on its own within the test's lifetime);
+- ``KILLTEST_FAIL``: when set, the worker exits 75 (an operational failure) instead of settling;
+- ``KILLTEST_FD_REPORT``: a path; before the handshake the worker writes its open descriptor numbers there.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+from approval_gate import procinfo, worker
+
+
+class Pause:
+    def __init__(self, point: str, where: Path) -> None:
+        self.point = point
+        self.where = where
+
+    def _hold(self, point: str, action_id: str | None) -> None:
+        if point != self.point:
+            return
+        (self.where / f"{point}.reached").write_text(action_id or "")
+        time.sleep(3600)  # held until the harness kills this process
+
+    def before_begin(self) -> None:
+        self._hold("apply.before_begin", None)
+
+    def before_commit(self, action_id: str) -> None:
+        self._hold("apply.before_commit", action_id)
+
+    def after_commit(self, action_id: str) -> None:
+        self._hold("apply.after_commit", action_id)
+
+
+def main() -> int:
+    report = os.environ.get("KILLTEST_FD_REPORT")
+    if report:
+        Path(report).write_text(" ".join(str(fd) for fd in procinfo.open_fds()))
+    if os.environ.get("KILLTEST_FAIL"):
+        sys.stdin.buffer.readline()
+        return worker.EXIT_OPERATIONAL
+    point = os.environ.get("KILLTEST_PAUSE")
+    hooks = Pause(point, Path(os.environ["KILLTEST_DIR"])) if point else None
+    args = sys.argv[1:]
+    ledger = Path(args[args.index("--ledger") + 1])
+    instance = args[args.index("--instance") + 1]
+    mode = args[args.index("--mode") + 1]
+    return worker.run(ledger, instance=instance, mode=mode, stdin=sys.stdin.buffer, hooks=hooks)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
