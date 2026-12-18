@@ -66,6 +66,9 @@ def connect(path: Path, *, busy_timeout_ms: int, create: bool = False) -> sqlite
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA recursive_triggers = ON")
         verify_pragmas(conn, busy_timeout_ms)
+    except sqlite3.DatabaseError as exc:
+        conn.close()
+        raise StorageError(f"cannot use {path.name}: {exc}") from exc
     except BaseException:
         conn.close()
         raise

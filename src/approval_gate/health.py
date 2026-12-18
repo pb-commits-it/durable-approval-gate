@@ -64,6 +64,7 @@ class Health:
         checks["sandboxes_open"] = statuses.count("open")
         checks["sandboxes_closing"] = statuses.count("closing")
         checks["breakers_open"] = statuses.count("breaker_open")
+        checks["quarantined"] = statuses.count("quarantined")
         checks["alarms"] = len(self.coordinator.alarms)
         free_mib = shutil.disk_usage(self.state_dir).free // (1024 * 1024)
         checks["disk"] = "ok" if free_mib >= config.DISK_HIGH_WATER.value else "high_water"
@@ -80,6 +81,7 @@ class Health:
             and checks["disk"] == "ok"
             and checks["tick"] in ("ok", "waiting")
             and checks["breakers_open"] == 0
+            and checks["quarantined"] == 0
             and all(v == "ok" for k, v in checks.items() if k.startswith("sibling:"))
         )
         return (200 if healthy else 503), {"status": "ok" if healthy else "degraded", "checks": checks}

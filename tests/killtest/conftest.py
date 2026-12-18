@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from approval_gate import db
 from approval_gate.coordinator import Coordinator, Sandbox
 from approval_gate.ledger import Ledger, utc_now
 from approval_gate.supervisor import Supervisor
@@ -98,7 +99,8 @@ class Harness:
         with c.open_ledger(s.sandbox_id, generation or s.active_generation) as led:
             problems = led.invariants(drained=drained, acknowledged=self.receipt.acknowledged)
             totals = led.totals()
-            runs = [dict(r) for r in led.conn.execute("SELECT * FROM worker_run ORDER BY worker_run_id")]
+            with db.read(led.conn):
+                runs = [dict(r) for r in led.conn.execute("SELECT * FROM worker_run ORDER BY worker_run_id")]
         self.receipt.observe("invariants", drained=drained, violations=problems, totals=totals, worker_runs=runs)
         self.receipt.invariant_violations += problems
         assert problems == []
@@ -126,10 +128,19 @@ async def harness(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterat
     try:
         yield h
     finally:
+        teardown_errors: list[str] = []
         for c in h.coordinators:
             if c._conn is not None:
-                await c.stop()
+                try:
+                    await c.stop()
+                except Exception as exc:
+                    teardown_errors.append(f"teardown: {type(exc).__name__}: {exc}")
         rep = getattr(request.node, "rep_call", None)
-        passed = rep is not None and rep.passed
-        error = None if passed else (str(rep.longrepr)[-2000:] if rep is not None else "setup failed")
+        passed = rep is not None and rep.passed and not teardown_errors
+        error = None
+        if not passed:
+            parts = [str(rep.longrepr)[-2000:] if rep is not None and not rep.passed else "", *teardown_errors]
+            error = "\n".join(p for p in parts if p) or "setup failed"
         receipt.write("pass" if passed else "fail", error)
+        if teardown_errors:
+            raise AssertionError("; ".join(teardown_errors))

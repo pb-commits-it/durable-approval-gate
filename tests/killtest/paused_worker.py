@@ -21,6 +21,13 @@ from pathlib import Path
 from approval_gate import procinfo, worker
 
 
+def write_atomically(path: Path, text: str) -> None:
+    """Write to a sibling, then rename: a reader polling for ``path`` never sees it empty or half-written."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 class Pause:
     def __init__(self, point: str, where: Path) -> None:
         self.point = point
@@ -29,7 +36,7 @@ class Pause:
     def _hold(self, point: str, action_id: str | None) -> None:
         if point != self.point:
             return
-        (self.where / f"{point}.reached").write_text(action_id or "")
+        write_atomically(self.where / f"{point}.reached", action_id or "")
         time.sleep(3600)  # held until the harness kills this process
 
     def before_begin(self) -> None:
@@ -45,7 +52,7 @@ class Pause:
 def main() -> int:
     report = os.environ.get("KILLTEST_FD_REPORT")
     if report:
-        Path(report).write_text(" ".join(str(fd) for fd in procinfo.open_fds()))
+        write_atomically(Path(report), " ".join(str(fd) for fd in procinfo.open_fds()))
     args = sys.argv[1:]
     ledger = Path(args[args.index("--ledger") + 1])
     fail_file = os.environ.get("KILLTEST_FAIL_FILE")

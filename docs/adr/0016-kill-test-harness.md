@@ -1,6 +1,6 @@
 # 0016 · The kill-test harness and its receipts
 
-Status: accepted for the build. It fills in how D5 and D10 are tested, consistent with the architecture's section 8.
+Status: accepted for the build. It fills in how D5 and D10 are tested, consistent with the architecture's section 8. **The Linux matrix has not run yet:** it needs GitHub Actions, and the repository isn't published, so every kill-test result is still to be measured.
 
 ## Decisions
 

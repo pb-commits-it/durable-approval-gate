@@ -286,6 +286,8 @@ def create_app(
     async def reset(_: Origin, sandbox: Current) -> JSONResponse:
         if sandbox.status == "breaker_open":
             raise ApiError(409, "breaker_open", "this sandbox's drain is failing; its accepted work is kept")
+        if sandbox.status == "quarantined":
+            raise ApiError(409, "quarantined", "this sandbox is closed for a person to check; its files are kept")
         if sandbox.status == "inactive":
             raise ApiError(410, "sandbox_expired")
         closure_id = await coordinator.request_closure(sandbox.sandbox_id, "reset")
