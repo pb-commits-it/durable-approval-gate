@@ -16,6 +16,7 @@ import pytest
 
 from approval_gate import config, db
 from approval_gate import coordinator as coordinator_module
+from approval_gate import pow as pow_module
 from approval_gate.app import API, PREFIX
 from tests.contract.conftest import ORIGIN, Stack
 
@@ -303,6 +304,14 @@ def solve(nonce: str, bits: int) -> str:
         i += 1
 
 
+def miss(nonce: str, bits: int) -> str:
+    """A solution that certainly doesn't solve the challenge (a fixed wrong guess solves 1 time in 2**bits)."""
+    i = 0
+    while pow_module.solves(nonce, f"wrong-{i}", bits):
+        i += 1
+    return f"wrong-{i}"
+
+
 def tunable(monkeypatch: pytest.MonkeyPatch, name: str, value: int) -> None:
     monkeypatch.setattr(config, name, config.Tunable(name.lower(), value, "test", "test"))
 
@@ -319,7 +328,7 @@ async def test_proof_of_work_above_the_watermark_and_queued_leases(
     challenge = await b.post("/demo-lease")
     assert challenge.status_code == 401 and challenge.json()["error"] == "proof_of_work_required"
     ch = challenge.json()["challenge"]
-    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{ch['nonce']}:not-it"})
+    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{ch['nonce']}:{miss(ch['nonce'], ch['bits'])}"})
     assert wrong.status_code == 401  # and that nonce is spent
     ch = wrong.json()["challenge"]
     proof = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
