@@ -1,10 +1,18 @@
 """Recompute the proof page's numbers from ``approval-gate.killtest.v1`` receipts, keeping failed runs (D10).
 
-Only receipts from a GitHub Actions run on ext4 count toward the page's numbers; others are listed apart, labelled
-"not from CI" with the reason. A receipt that doesn't hold together (a missing or wrongly typed field, an unknown
-case, a pass that records invariant violations, a failure with no reason, a CI link that isn't a GitHub Actions run,
-a run id that another file also claims) is invalid: the tool lists it and exits 1, so a broken, edited or copied
-receipt can never quietly change a number. With no CI receipts the page's status is "to be measured".
+**The canonical source is the kill-test job of a ``push`` run on ``main``, on ext4.** Only those receipts count
+toward the page's numbers, failed ones included. On a push to ``main`` the receipt's ``environment.commit`` is the
+``main`` commit the matrix ran on, a permanent part of the repository's history. On a ``pull_request`` run it is
+GitHub's temporary merge preview (``refs/pull/<n>/merge``), which never becomes part of that history, so those
+receipts, along with local runs and receipts that record no event, are listed apart with the reason and never
+counted. Every counted case lists the ``main`` commits its runs came from.
+
+A receipt that doesn't hold together (a missing or wrongly typed field, an unknown case, a pass that records
+invariant violations, a failure with no reason, a CI link that isn't a GitHub Actions run, a ``head_commit`` that
+isn't a full 40-hex SHA, or one that differs from ``commit`` on a push run, a run id that another file also claims)
+is invalid: the tool lists it and exits 1, so a broken, edited or copied receipt can never quietly change a number.
+``head_commit`` is optional (ADR 0016): receipts written before it existed stay valid. With no counted receipts the
+page's status is "to be measured".
 
 Usage: ``python -m tools.proof <receipts directory> <output summary.json>``
 """
@@ -43,6 +51,9 @@ CASES: dict[str, tuple[str, str]] = {
     "L4": ("One wedged sandbox while another completes", "settled"),
     "L5": ("Long reader, then a completed post-drain TRUNCATE", "settled"),
 }
+SHA = re.compile(r"^[0-9a-f]{40}$")
+MAIN = "refs/heads/main"
+COUNTED_FROM = "push runs on main"
 CI_RUN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+$")
 REQUIRED = (
     "schema",
@@ -87,9 +98,14 @@ def problems_with(r: Any) -> list[str]:
     if not isinstance(env, dict) or not isinstance(env.get("ci"), dict) or not isinstance(env.get("runtime"), dict):
         out.append("environment without ci and runtime")
     else:
-        for key in ("kernel", "filesystem"):
+        for key in ("kernel", "filesystem", "commit"):
             if not _optional_str(env.get(key)):
                 out.append(f"environment.{key} is not a string")
+        if "head_commit" in env and not (isinstance(env["head_commit"], str) and SHA.match(env["head_commit"])):
+            out.append("environment.head_commit is not a 40-hex commit SHA")
+        for key in ("event", "ref"):
+            if not _optional_str(env["ci"].get(key)):
+                out.append(f"environment.ci.{key} is not a string")
         for key in ("sqlite_version", "python"):
             if not _optional_str(env["runtime"].get(key)):
                 out.append(f"environment.runtime.{key} is not a string")
@@ -112,16 +128,28 @@ def problems_with(r: Any) -> list[str]:
         out.append("a pass that records an error")
     if r["outcome"] == "fail" and not r.get("error") and not r["invariant_violations"]:
         out.append("a failure with no error and no invariant violation")
+    env = r["environment"]
+    if env["ci"].get("event") == "push" and "head_commit" in env and env["head_commit"] != env.get("commit"):
+        out.append("a push run whose head_commit differs from its commit")
     return out
 
 
-def from_ci(r: dict[str, Any]) -> str | None:
-    """None when the receipt counts as a CI run; otherwise why it doesn't."""
+def not_counted(r: dict[str, Any]) -> str | None:
+    """None when the receipt counts (a CI push run on main, on ext4); otherwise why it doesn't."""
     env = r["environment"]
-    if not env["ci"].get("url"):
-        return str(env["ci"].get("reason") or "not a CI run")
+    ci = env["ci"]
+    if not ci.get("url"):
+        return str(ci.get("reason") or "not a CI run")
     if env.get("filesystem") != "ext4":
         return f"filesystem {env.get('filesystem')!r}, not ext4"
+    if not ci.get("event"):
+        return f"no CI event recorded; only {COUNTED_FROM} count"
+    if ci["event"] != "push":
+        return f"a {ci['event']} run, whose commit is not on main; only {COUNTED_FROM} count"
+    if ci.get("ref") != MAIN:
+        return f"a push to {ci.get('ref')!r}; only {COUNTED_FROM} count"
+    if not (isinstance(env.get("commit"), str) and SHA.match(env["commit"])):
+        return "a push run on main without a full commit SHA"
     return None
 
 
@@ -148,8 +176,8 @@ def load(directory: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
 
 
 def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> dict[str, Any]:
-    ci = [r for r in receipts if from_ci(r) is None]
-    other = [r for r in receipts if from_ci(r) is not None]
+    ci = [r for r in receipts if not_counted(r) is None]
+    other = [r for r in receipts if not_counted(r) is not None]
     cases = []
     for case, (title, expected) in CASES.items():
         runs = sorted((r for r in ci if r["case"] == case), key=lambda r: r["finished_at"])
@@ -165,6 +193,7 @@ def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> 
                 "status": "to be measured" if not runs else ("failing" if failed else "passing in CI"),
                 "last_run_at": runs[-1]["finished_at"] if runs else None,
                 "ci_runs": sorted({r["environment"]["ci"]["url"] for r in runs}),
+                "commits": sorted({r["environment"]["commit"] for r in runs}),
                 "failures": [
                     {
                         "run_id": r["run_id"],
@@ -190,6 +219,7 @@ def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> 
     return {
         "schema": SUMMARY,
         "status": "to be measured" if not ci else "from CI receipts",
+        "counted_from": COUNTED_FROM,
         "receipts": {"ci": len(ci), "not_ci": len(other), "invalid": len(invalid)},
         "totals": {
             "runs": len(ci),
@@ -208,7 +238,7 @@ def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> 
                 "case": r["case"],
                 "run_id": r["run_id"],
                 "outcome": r["outcome"],
-                "reason": from_ci(r),
+                "reason": not_counted(r),
             }
             for r in other
         ],
@@ -230,7 +260,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: invalid receipt {item['file']}: {item['problem']}")
     if invalid:
         return 1
-    print(f"PASS: {summary['receipts']['ci']} CI receipt(s), status {summary['status']!r}")
+    print(
+        f"PASS: {summary['receipts']['ci']} counted receipt(s) from {COUNTED_FROM}, "
+        f"{summary['receipts']['not_ci']} not counted, status {summary['status']!r}"
+    )
     return 0
 
 

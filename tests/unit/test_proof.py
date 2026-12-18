@@ -12,6 +12,8 @@ from tools import proof
 ROOT = Path(__file__).resolve().parents[2]
 
 CI_URL = "https://github.com/example/durable-approval-gate/actions/runs/1"
+MAIN_SHA = "1" * 40
+PUSH_ON_MAIN = {"url": CI_URL, "event": "push", "ref": "refs/heads/main"}
 
 
 def receipt(case: str = "K1", outcome: str = "pass", ci: bool = True, **extra: Any) -> dict[str, Any]:
@@ -29,7 +31,9 @@ def receipt(case: str = "K1", outcome: str = "pass", ci: bool = True, **extra: A
             "runtime": {"python": "3.12.12", "sqlite_version": "3.50.4"},
             "kernel": "6.8.0",
             "filesystem": "ext4",
-            "ci": {"url": CI_URL} if ci else {"url": None, "reason": "not a CI run"},
+            "commit": MAIN_SHA,
+            "head_commit": MAIN_SHA,
+            "ci": dict(PUSH_ON_MAIN) if ci else {"url": None, "reason": "not a CI run"},
         },
         "acknowledged": ["A-1035"],
         "invariant_violations": [] if outcome == "pass" else ["balance differs from its ledger sum: ACCT-1"],
@@ -131,3 +135,89 @@ def test_a_ci_receipt_not_on_ext4_is_not_from_ci(tmp_path: Path) -> None:
     s = proof.summarize(*proof.load(write(tmp_path, [r])))
     assert s["status"] == "to be measured" and s["totals"]["runs"] == 0
     assert s["not_ci"][0]["reason"] == "filesystem 'tmpfs', not ext4"
+
+
+def with_env(r: dict[str, Any], ci: dict[str, Any] | None = None, **env: Any) -> dict[str, Any]:
+    """The receipt with environment fields replaced (a value of ``...`` removes the field)."""
+    e = {**r["environment"], **env}
+    if ci is not None:
+        e["ci"] = ci
+    r["environment"] = {k: v for k, v in e.items() if v is not ...}
+    return r
+
+
+def test_a_push_run_on_main_is_the_canonical_source(tmp_path: Path) -> None:
+    """Only push runs on main count; a pull request's merge-preview commit never reaches the page's numbers."""
+    pr = with_env(
+        receipt("K2", run_id="pr"),
+        ci={"url": CI_URL, "event": "pull_request", "ref": "refs/pull/3/merge"},
+        commit="e21ac912f823cfd00ccbe8af17e47808bf418c07",
+        head_commit="9f7d5d8" + "0" * 33,
+    )
+    branch = with_env(receipt("K3", run_id="branch"), ci={**PUSH_ON_MAIN, "ref": "refs/heads/slice/07-proof"})
+    s = proof.summarize(*proof.load(write(tmp_path, [receipt("K1"), receipt("K1", "fail"), pr, branch])))
+    k1 = next(c for c in s["cases"] if c["case"] == "K1")
+    assert (k1["runs"], k1["failed"], k1["commits"]) == (2, 1, [MAIN_SHA])  # failed push runs still count
+    assert s["counted_from"] == "push runs on main" and s["status"] == "from CI receipts"
+    assert s["totals"]["runs"] == 2 and s["receipts"] == {"ci": 2, "not_ci": 2, "invalid": 0}
+    reasons = {r["run_id"]: r["reason"] for r in s["not_ci"]}
+    assert reasons == {
+        "pr": "a pull_request run, whose commit is not on main; only push runs on main count",
+        "branch": "a push to 'refs/heads/slice/07-proof'; only push runs on main count",
+    }
+
+
+def test_an_older_receipt_without_head_commit_or_event_is_valid_but_not_counted(tmp_path: Path) -> None:
+    old = with_env(receipt("K1"), ci={"url": CI_URL, "attempt": "1", "job": "killtest"}, head_commit=...)
+    out = tmp_path / "summary.json"
+    assert proof.main([str(write(tmp_path, [old])), str(out)]) == 0
+    s = json.loads(out.read_text())
+    assert s["receipts"] == {"ci": 0, "not_ci": 1, "invalid": 0} and s["status"] == "to be measured"
+    assert s["not_ci"][0]["reason"] == "no CI event recorded; only push runs on main count"
+
+
+def test_a_push_run_on_main_without_head_commit_still_counts(tmp_path: Path) -> None:
+    s = proof.summarize(*proof.load(write(tmp_path, [with_env(receipt("K1"), head_commit=...)])))
+    assert s["receipts"]["ci"] == 1 and s["totals"]["runs"] == 1
+
+
+def test_a_push_run_without_a_full_commit_sha_is_not_counted(tmp_path: Path) -> None:
+    s = proof.summarize(*proof.load(write(tmp_path, [with_env(receipt("K1"), commit=None, head_commit=...)])))
+    assert s["totals"]["runs"] == 0 and s["not_ci"][0]["reason"] == "a push run on main without a full commit SHA"
+
+
+@pytest.mark.parametrize(
+    "head",
+    ["9f7d5d8", "A" * 40, "g" * 40, "1" * 41, 7, None, ["1" * 40]],
+)
+def test_a_malformed_head_commit_fails_the_build(tmp_path: Path, head: Any) -> None:
+    pr = with_env(receipt("K1", run_id="pr"), ci={"url": CI_URL, "event": "pull_request", "ref": "refs/pull/3/merge"})
+    d = write(tmp_path, [receipt("K1"), with_env(pr, head_commit=head)])
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    s = json.loads(out.read_text())
+    assert s["invalid"][0]["problem"] == "environment.head_commit is not a 40-hex commit SHA"
+
+
+def test_a_push_run_whose_head_commit_differs_from_its_commit_fails_the_build(tmp_path: Path) -> None:
+    d = write(tmp_path, [with_env(receipt("K1"), head_commit="2" * 40)])
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    s = json.loads(out.read_text())
+    assert s["invalid"][0]["problem"] == "a push run whose head_commit differs from its commit"
+
+
+def test_a_pull_request_run_may_record_a_head_that_differs_from_its_merge_preview(tmp_path: Path) -> None:
+    pr = with_env(
+        receipt("K1"),
+        ci={"url": CI_URL, "event": "pull_request", "ref": "refs/pull/3/merge"},
+        commit="e" * 40,
+        head_commit="9" * 40,
+    )
+    assert proof.main([str(write(tmp_path, [pr])), str(tmp_path / "s.json")]) == 0
+
+
+@pytest.mark.parametrize("field", [{"commit": 5}, {"ci": {"url": CI_URL, "event": 1, "ref": "refs/heads/main"}}])
+def test_wrongly_typed_commit_or_event_fails_the_build(tmp_path: Path, field: dict[str, Any]) -> None:
+    d = write(tmp_path, [with_env(receipt("K1"), **field)])
+    assert proof.main([str(d), str(tmp_path / "s.json")]) == 1
