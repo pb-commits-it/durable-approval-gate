@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
+from .containment import Containment
 from .coordinator import Coordinator
 from .session import SessionAuthority, now_ms
 
@@ -53,6 +54,7 @@ class Health:
     siblings: tuple[str, ...] = ()
     tick_interval_s: int = 60
     authority: SessionAuthority | None = None
+    containment: Containment | None = None
     last_tick: float | None = None
     started: float = field(default_factory=time.monotonic)
 
@@ -71,6 +73,9 @@ class Health:
         checks["breakers_open"] = statuses.count("breaker_open")
         checks["quarantined"] = statuses.count("quarantined")
         checks["alarms"] = len(self.coordinator.alarms)
+        if self.containment is not None:
+            # Reported, not a failure: worker cgroup leaves are a containment preference (ADR 0019).
+            checks["containment"] = "ok" if self.containment.available else "unavailable"
         if self.authority is not None:
             try:  # a read of the session registry; a token that can't exist, so nothing is found or written
                 self.authority.validate("health-check", now_ms())

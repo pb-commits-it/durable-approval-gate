@@ -1,0 +1,24 @@
+# DRAFT, for deployment later. D8: writes one fixed message to ctl.sock; opens no SQLite file, signals nothing.
+[Unit]
+Description=Tick the durable approval gate coordinator (expiry, leases, retries)
+Requires=field-durable-approval-gate.service
+After=field-durable-approval-gate.service
+
+[Service]
+Type=oneshot
+User=field-durable-approval-gate
+Group=field-durable-approval-gate
+Slice=field.slice
+ExecStart=/opt/field/durable-approval-gate/current/.venv/bin/python -m approval_gate.tick \
+    --socket /run/field/durable-approval-gate/ctl.sock
+# Same hardening as the service; ctl.sock's directory is listed so connect() works under ProtectSystem=strict.
+ReadWritePaths=/run/field/durable-approval-gate
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+LimitCORE=0

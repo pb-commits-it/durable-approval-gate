@@ -124,3 +124,9 @@ def test_a_stop_does_not_wait_on_an_open_event_stream(tmp_path: Path) -> None:
             proc.kill()
             proc.wait()
         log.close()
+
+
+def test_the_tick_interval_option() -> None:
+    base = ["--state-dir", "/x", "--origin", "http://x", "--uds", "/x.sock"]
+    assert serve.parse(base).tick_interval == 60
+    assert serve.parse([*base, "--tick-interval", "300"]).tick_interval == 300

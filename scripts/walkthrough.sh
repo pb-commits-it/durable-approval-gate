@@ -27,7 +27,7 @@ python=$root/.venv/bin/python
 "$python" -m approval_gate.runtime >/dev/null || { echo "runtime requirements not met"; exit 1; }
 web=""
 if [ -f web/package.json ]; then
-  (cd web && npm ci --silent && npm run --silent build)
+  (cd web && npm ci --ignore-scripts --silent && npm run --silent build)
   "$python" -m approval_gate.seed.export web/dist/seed/v1/initial.json >/dev/null
   web="--web-dir web/dist"
 fi

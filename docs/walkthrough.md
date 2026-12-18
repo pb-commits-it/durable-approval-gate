@@ -14,7 +14,7 @@ A local run of the whole service (the API, the session authority, the real pidfd
 scripts/walkthrough.sh            # PORT=8707 by default
 ```
 
-It installs the locked dependencies, checks the runtime, builds the console if `web/` exists, writes the static first view, and starts the coordinator on `127.0.0.1:$PORT` with a fresh temporary state directory. In this local run the coordinator ticks itself every 60 seconds; in production a systemd timer sends the tick instead (D8).
+It installs the locked dependencies, checks the runtime, builds the console (`web/`), writes the static first view, and starts the coordinator on `127.0.0.1:$PORT` with a fresh temporary state directory. In this local run the coordinator ticks itself every 60 seconds; in production a systemd timer sends the tick instead (D8).
 
 ## Watch it from another machine
 
