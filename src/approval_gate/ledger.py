@@ -686,8 +686,14 @@ class Ledger:
         ``applied``: consume the reservation, write the receipt, one ledger entry, the line and the balance.
         ``rejected_domain_conflict``: release the reservation, write the receipt with a stable reason, and change
         no ledger or balance. Anything else that goes wrong is operational: it raises and commits nothing.
+
+        With ``hooks`` (the test build only), the transaction begins only after ``before_begin`` was called for
+        work this pass saw. An approval that commits between that check and ``BEGIN IMMEDIATE`` is left for the
+        next pass (the wake or the poll), so no settlement ever skips the ``before_begin`` pause point.
         """
-        if hooks is not None and self.approved_count() > 0:
+        if hooks is not None:
+            if self.approved_count() == 0:
+                return None
             hooks.before_begin()
         with self._write():
             row = self.conn.execute(
