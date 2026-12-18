@@ -1,0 +1,54 @@
+# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. @NAME@ placeholders are measured values (ADR 0014),
+# filled in at G-DEPLOY from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008; N-02.
+[Unit]
+Description=Durable approval gate coordinator (field demo, fictional client)
+Requires=field-durable-approval-gate.socket
+After=local-fs.target field-durable-approval-gate.socket
+OnFailure=@ALERT_UNIT@
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=field-durable-approval-gate
+Group=field-durable-approval-gate
+Slice=field.slice
+# One coordinator; workers are its children, each in its own cgroup leaf (Delegate=yes), killed with it on stop.
+Delegate=yes
+KillMode=control-group
+WorkingDirectory=/opt/field/durable-approval-gate/current
+ExecStartPre=+/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/field-durable-approval-gate.conf
+ExecStart=/opt/field/durable-approval-gate/current/.venv/bin/python -m approval_gate.serve \
+    --state-dir /var/lib/field/durable-approval-gate \
+    --socket-activation \
+    --ctl /run/field/durable-approval-gate/ctl.sock \
+    --origin https://field.drbee.me \
+    --health-socket /run/field-health/nginx.sock
+StateDirectory=field/durable-approval-gate
+StateDirectoryMode=0700
+RuntimeDirectory=field/durable-approval-gate
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+# /run is read-only under ProtectSystem=strict: the health directory must be listed to connect() there (N-02).
+ReadWritePaths=/var/lib/field/durable-approval-gate /run/field/durable-approval-gate /run/field-health
+SupplementaryGroups=field-health
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+LimitCORE=0
+UMask=0007
+MemoryHigh=@MEMORY_HIGH@
+MemoryMax=@MEMORY_MAX@
+MemorySwapMax=0
+TasksMax=@TASKS_MAX@
+LimitNOFILE=@FILE_DESCRIPTORS@
+OOMScoreAdjust=@COORDINATOR_OOM_SCORE_ADJ@
+WatchdogSec=@WATCHDOG_SECONDS@
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

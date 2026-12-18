@@ -1,0 +1,12 @@
+# DRAFT for G-DEPLOY (Paul's). @TICK_INTERVAL@ is measured (ADR 0014); the coordinator's /healthz goes stale
+# after two intervals without a tick.
+[Unit]
+Description=Schedule ticks for the durable approval gate coordinator
+
+[Timer]
+OnBootSec=@TICK_INTERVAL@
+OnUnitActiveSec=@TICK_INTERVAL@
+Unit=field-durable-approval-gate-tick.service
+
+[Install]
+WantedBy=timers.target

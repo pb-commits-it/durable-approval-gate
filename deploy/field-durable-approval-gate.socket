@@ -1,0 +1,14 @@
+# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. ADR 005: nginx reaches app.sock through group www-data.
+[Unit]
+Description=Durable approval gate API socket (field demo)
+
+[Socket]
+ListenStream=/run/field/durable-approval-gate/app.sock
+SocketUser=field-durable-approval-gate
+SocketGroup=www-data
+SocketMode=0660
+DirectoryMode=0750
+Service=field-durable-approval-gate.service
+
+[Install]
+WantedBy=sockets.target
