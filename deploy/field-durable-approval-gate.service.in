@@ -1,5 +1,5 @@
 # DRAFT, for deployment later. Not installed anywhere. @NAME@ placeholders are values still to be measured (ADR 0014),
-# filled in at deployment from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008; N-02.
+# filled in at deployment from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008.
 [Unit]
 Description=Durable approval gate coordinator (field demo, fictional client)
 Requires=field-durable-approval-gate.socket
@@ -22,13 +22,14 @@ ExecStart=/opt/field/durable-approval-gate/current/.venv/bin/python -m approval_
     --socket-activation \
     --ctl /run/field/durable-approval-gate/ctl.sock \
     --origin https://field.drbee.me \
-    --health-socket /run/field-health/nginx.sock
+    --health-socket /run/field-health/nginx.sock \
+    --tick-interval @TICK_INTERVAL_SECONDS@
 StateDirectory=field/durable-approval-gate
 StateDirectoryMode=0700
 RuntimeDirectory=field/durable-approval-gate
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
-# /run is read-only under ProtectSystem=strict: the health directory must be listed to connect() there (N-02).
+# /run is read-only under ProtectSystem=strict: the health directory must be listed to connect() there.
 ReadWritePaths=/var/lib/field/durable-approval-gate /run/field/durable-approval-gate /run/field-health
 SupplementaryGroups=field-health
 ProtectSystem=strict
