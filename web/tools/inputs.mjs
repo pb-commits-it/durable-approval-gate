@@ -24,7 +24,7 @@ const TICKETS = [
   ['query-like text', "Robert'); DROP TABLE actions; --", 'R-12', true],
   ['one long word', 'x'.repeat(400), 'R-12', true],
 ];
-const SECRET = 'zebra-quokka-4471'; // typed with every case, so any request carrying the words is caught
+const MARKER = 'wordsmarkerwords'; // typed with every case, so any request carrying the visitor's words is caught
 
 const server = await serverFor(f);
 const browser = await launch();
@@ -53,7 +53,7 @@ try {
       await page.waitForSelector('#ticket-text');
       await wait(400);
       requests.splice(0);
-      const typed = text ? `${text} ${SECRET}` : '';
+      const typed = text ? `${text} ${MARKER}` : '';
       await page.click('#ticket-text');
       // Typed key by key, past the box's 280-character limit for the long case, as a visitor would.
       if (typed) await page.keyboard.type(text.length > 280 ? text : typed, { delay: 0 });
@@ -86,8 +86,8 @@ try {
         echoed: r.echoed,
         requests: [...showRequests, ...beforeStart, ...afterStart],
         allowed: (q) =>
-          !(q.body ?? '').includes(SECRET) &&
-          !q.url.includes(SECRET) &&
+          !(q.body ?? '').includes(MARKER) &&
+          !q.url.includes(MARKER) &&
           (isSeedOrAsset(q) ||
             (q.method === 'GET' && q.url.includes('/api/v1/')) ||
             (q.method === 'POST' && (q.url === '/session/' || q.url.endsWith('/api/v1/sandbox'))) ||
