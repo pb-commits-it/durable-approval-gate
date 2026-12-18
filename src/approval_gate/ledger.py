@@ -182,6 +182,7 @@ def payload_digest(p: Proposal, policy_version: str, currency: str = config.CURR
 
 
 _TRIGGER_REFUSALS = {
+    "line_not_on_account": "line_not_on_account",
     "exceeds_refundable_amount": "exceeds_refundable_amount",
     "line_already_returned": "line_already_returned",
     "UNIQUE constraint failed: reservation.line_id": "return_already_reserved",
@@ -208,6 +209,13 @@ class Ledger:
 
     def close(self) -> None:
         self.conn.close()
+
+    def _page(self, limit: int | None) -> int:
+        if limit is None:
+            return self.page_limit
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        return min(limit, self.page_limit)
 
     def __enter__(self) -> Ledger:
         return self
@@ -331,7 +339,7 @@ class Ledger:
             self.conn,
             "SELECT * FROM action WHERE (? IS NULL OR state = ?) AND (? IS NULL OR action_id > ?) ORDER BY action_id",
             (state, state, after, after),
-            limit=min(limit or self.page_limit, self.page_limit),
+            limit=self._page(limit),
         )
         return [Action.from_row(r) for r in rows]
 
@@ -340,7 +348,7 @@ class Ledger:
             self.conn,
             "SELECT * FROM ledger_entry WHERE entry_no > ? ORDER BY entry_no",
             (after,),
-            limit=min(limit or self.page_limit, self.page_limit),
+            limit=self._page(limit),
         )
         return [dict(r) for r in rows]
 
@@ -351,7 +359,7 @@ class Ledger:
             " JOIN worker_run w ON w.worker_run_id = r.worker_run_id"
             " WHERE (? IS NULL OR r.action_id > ?) ORDER BY r.action_id",
             (after, after),
-            limit=min(limit or self.page_limit, self.page_limit),
+            limit=self._page(limit),
         )
         return [dict(r) for r in rows]
 
@@ -360,7 +368,7 @@ class Ledger:
             self.conn,
             "SELECT seq, at, kind, action_id, detail FROM event WHERE seq > ? ORDER BY seq",
             (after,),
-            limit=min(limit or self.page_limit, self.page_limit),
+            limit=self._page(limit),
         )
         return [{**dict(r), "detail": json.loads(r["detail"])} for r in rows]
 
@@ -474,8 +482,10 @@ class Ledger:
                 raise DigestMismatch("the payload you approved is not this action's payload")
             if action.state == "Expired":
                 raise GenerationClosed("this action expired when its generation closed")
+            if action.state == "Rejected" and action.reason is None:
+                raise ConflictingDecision(f"{action_id} was rejected by the visitor")
             if action.state != "Waiting":
-                return Decision(action, "repeat")
+                return Decision(action, "repeat")  # the recorded approval, or the recorded refusal with its reason
             if meta.admission_closed:
                 raise GenerationClosed("this generation is closed")
             if now >= meta.visitor_deadline:
@@ -556,6 +566,8 @@ class Ledger:
                 raise GenerationClosed("this generation is closed")
             if action.state != "Waiting":
                 raise ConflictingDecision(f"{action_id} is already {action.state}")
+            if now >= meta.visitor_deadline:
+                raise DeadlinePassed("the sandbox's deadline has passed")
             self.conn.execute(
                 "UPDATE action SET state = 'Rejected', decided_by = 'visitor', decided_at = ? WHERE action_id = ?",
                 (now, action_id),
@@ -803,9 +815,9 @@ class Ledger:
             ),
             (
                 "balance differs from its ledger sum",
-                "SELECT b.account_id FROM account_balance b LEFT JOIN (SELECT account_id, SUM(amount_cents) s"
-                " FROM ledger_entry GROUP BY account_id) l ON l.account_id = b.account_id"
-                " WHERE b.credited_cents != COALESCE(l.s, 0)",
+                "SELECT a.account_id FROM account a LEFT JOIN account_balance b ON b.account_id = a.account_id"
+                " LEFT JOIN (SELECT account_id, SUM(amount_cents) s FROM ledger_entry GROUP BY account_id) l"
+                " ON l.account_id = a.account_id WHERE b.account_id IS NULL OR b.credited_cents != COALESCE(l.s, 0)",
             ),
             (
                 "line credit differs from its ledger sum",

@@ -8,6 +8,7 @@ import pytest
 from approval_gate import db
 from approval_gate.ledger import (
     Action,
+    Closure,
     ConflictingDecision,
     DeadlinePassed,
     DigestMismatch,
@@ -160,7 +161,8 @@ def test_rejection_and_conflicting_decisions(led: Ledger) -> None:
     a, _ = led.propose(proposal(1), now=T0)
     assert led.reject(a.action_id, generation=1, now=T0).outcome == "refused"
     assert led.reject(a.action_id, generation=1, now=T0).outcome == "repeat"
-    assert approve(led, a) == "repeat"  # the recorded decision is a rejection; the API reports the conflict
+    with pytest.raises(ConflictingDecision):
+        approve(led, a)  # the visitor's own rejection is on record: approving now is a conflicting decision
     b, _ = led.propose(proposal(2), now=T0)
     approve(led, b)
     with pytest.raises(ConflictingDecision):
@@ -292,17 +294,20 @@ def test_approval_against_closure_race_never_acknowledges_lost_work(
             t.join()
         assert "approve" in outcome and "close" in outcome
         state = led.action(a.action_id).state  # type: ignore[union-attr]
+        closure = outcome["close"]
+        assert isinstance(closure, Closure)
         if outcome["approve"] == "approved":
             seen.add("approval first")
-            assert state == "Approved"
+            assert state == "Approved" and closure.expired == ()
             led.settle_next(worker_run_id=start_worker(led), now=ts(6))
             assert led.invariants(drained=True, acknowledged=[a.action_id]) == []
         else:
             seen.add("closure first")
             assert isinstance(outcome["approve"], GenerationClosed) and state == "Expired"
+            assert closure.expired == (a.action_id,)
             assert led.invariants(drained=True) == []
         led.close()
-    assert seen  # which orders occurred is reported, not assumed
+    assert seen <= {"approval first", "closure first"} and seen  # both orders are legal; neither loses work
 
 
 def test_checkpoint_reports_a_busy_reader_then_completes(tmp_path: Path) -> None:
@@ -356,3 +361,25 @@ def test_the_invariant_checker_catches_an_unsettled_acknowledgement(led: Ledger)
     assert led.invariants(acknowledged=[a.action_id]) == []
     assert any("Approved action left" in p for p in led.invariants(drained=True))
     assert any("without a receipt" in p for p in led.invariants(drained=True, acknowledged=[a.action_id]))
+
+
+def test_rejection_refuses_after_the_deadline(tmp_path: Path) -> None:
+    led = new_ledger(tmp_path, deadline=ts(100))
+    a, _ = led.propose(proposal(1), now=ts(1))
+    with pytest.raises(DeadlinePassed):
+        led.reject(a.action_id, generation=1, now=ts(500))
+    assert led.action(a.action_id).state == "Waiting"  # type: ignore[union-attr]
+
+
+def test_a_repeated_approval_of_a_refusal_returns_the_refusal(led: Ledger) -> None:
+    a, _ = led.propose(proposal(1, line="L-R", amount=60_000, op="return_credit", account="ACCT-2"), now=T0)
+    first = led.approve(a.action_id, generation=1, payload_digest=a.payload_digest, now=T0)
+    again = led.approve(a.action_id, generation=1, payload_digest=a.payload_digest, now=T0)
+    assert first.outcome == "refused" and again.outcome == "repeat" and again.action.reason == "line_already_returned"
+
+
+def test_page_limits_are_explicit(led: Ledger) -> None:
+    with pytest.raises(ValueError):
+        led.actions(limit=0)
+    with pytest.raises(ValueError):
+        led.events(limit=-1)
