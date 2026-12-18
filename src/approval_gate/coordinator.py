@@ -54,6 +54,10 @@ class LeaseRefused(Exception):
         self.reason = reason
 
 
+class ProofRequired(Exception):
+    """Occupancy is at or above the proof-of-work watermark and the request carried no valid proof."""
+
+
 class BudgetSpent(Exception):
     """A bounded resource (live sandboxes, generations per sandbox) is used up; the API answers 429."""
 
@@ -154,6 +158,9 @@ class Coordinator:
         self.alarms: list[dict[str, str]] = []
         self.closures: dict[str, asyncio.Task[None]] = {}
         self.recoveries: dict[str, asyncio.Task[None]] = {}
+        self._creations: dict[tuple[str, int], asyncio.Task[None]] = {}
+        self._lease_lock = asyncio.Lock()
+        """Held while a lease is granted or promoted, so two requests never take the same slot or budget."""
         self._conn: sqlite3.Connection | None = None
 
     # ---- storage ------------------------------------------------------------------------------------------------
@@ -234,7 +241,14 @@ class Coordinator:
         now = now or utc_now()
         existing = self.sandbox_by_session(session_hash)
         if existing is not None:
-            return existing, False
+            # A second request while the first is still creating generation 1 waits for it (or finishes an
+            # interrupted creation), so nobody sees a half-made file or the seed's approvals unsettled.
+            row = self.generation(existing.sandbox_id, existing.active_generation)
+            if (existing.sandbox_id, existing.active_generation) in self._creations or (
+                row is not None and row.file_state == "creating"
+            ):
+                await self._materialize(existing.sandbox_id, existing.active_generation, now)
+            return self.fresh(existing), False
         # Per source, sandboxes are bounded by the session budgets: one sandbox per session, ever.
         with db.read(self.conn):
             live = self.conn.execute("SELECT COUNT(*) FROM sandbox WHERE status != 'inactive'").fetchone()[0]
@@ -258,7 +272,38 @@ class Coordinator:
         return sandbox, True
 
     async def _materialize(self, sandbox_id: str, generation: int, now: str) -> None:
-        """Finish creating a generation file; safe to repeat after an interruption."""
+        """Finish creating a generation file and settle its seed; safe to repeat after an interruption.
+
+        Concurrent callers share one creation and all return once it is done. A caller that goes away doesn't
+        cancel it.
+        """
+        key = (sandbox_id, generation)
+        task = self._creations.get(key)
+        if task is None or task.done():
+            task = asyncio.get_running_loop().create_task(self._create_generation(sandbox_id, generation, now))
+            self._creations[key] = task
+
+            def forget(t: asyncio.Task[None], key: tuple[str, int] = key) -> None:
+                if self._creations.get(key) is t:
+                    del self._creations[key]
+
+            task.add_done_callback(forget)
+        await asyncio.shield(task)
+
+    async def materialized(self, sandbox_id: str, generation: int) -> Path | None:
+        """The generation's file for readers: once a creation in progress has finished, and only if the file was
+        fully created and still exists. Never starts a creation (no GET creates anything)."""
+        task = self._creations.get((sandbox_id, generation))
+        if task is not None and not task.done():
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
+        row = self.generation(sandbox_id, generation)
+        if row is None or row.file_state == "creating":
+            return None
+        path = self.ledger_path(sandbox_id, generation)
+        return path if path.exists() else None
+
+    async def _create_generation(self, sandbox_id: str, generation: int, now: str) -> None:
         sandbox = self.sandbox(sandbox_id)
         assert sandbox is not None
         path = self.ledger_path(sandbox_id, generation)
@@ -317,9 +362,15 @@ class Coordinator:
                 )
             row = self.generation(current.sandbox_id, g)
             assert row is not None
-        if row.file_state == "creating":
+        if row.file_state == "creating" or (current.sandbox_id, g) in self._creations:
             await self._materialize(current.sandbox_id, g, now)
-        elif row.file_state != "ready":
+            # The seed's drain may have opened the breaker, or a closure may have begun, while it was created.
+            current = self.check_admission(current, utc_now())
+            if current.active_generation != g:
+                raise AdmissionRefused("closing")
+            row = self.generation(current.sandbox_id, g)
+            assert row is not None
+        if row.file_state != "ready":
             raise AdmissionRefused("closing")
         return g
 
@@ -408,6 +459,7 @@ class Coordinator:
             with contextlib.suppress(NoLiveWorker):
                 await self.supervisor.kill(sandbox_id, g, kind="demo", why=f"generation closing ({reason})")
         self._end_lease(sandbox_id, "ended")
+        await self.promote_queued()  # its demo slot is free for the next queued lease
 
         # Step 3: drain every Approved action to a terminal receipt.
         row = self.generation(sandbox_id, g)
@@ -590,58 +642,82 @@ class Coordinator:
     # ---- demo leases and worker controls ------------------------------------------------------------------------
 
     async def start_demo(
-        self, sandbox: Sandbox, *, source: tuple[str, str] | None = None, now: str | None = None
+        self,
+        sandbox: Sandbox,
+        *,
+        source: tuple[str, str] | None = None,
+        proof_watermark: int | None = None,
+        proved: bool = False,
+        now: str | None = None,
     ) -> tuple[Lease, Child | None]:
         """Grant a finite crash-demo lease and start its dedicated worker.
 
-        With no free demo slot the lease is queued (the worker is ``None``) and started when a slot frees.
+        Demo slots belong to leases: an active lease holds its slot until it ends, whether or not its worker is
+        alive, so killing a worker frees nothing. With every slot held, or leases already waiting, the lease is
+        queued (the worker is ``None``) and started, fairest first, when a lease ends. The checks and the new row
+        are decided under one lock, so concurrent requests can't share a slot, a queue place or a budget.
+
         ``source`` holds keyed hashes of the visitor's address and prefix, never the raw address; the API always
         passes it, and the per-source budgets apply to it. Without one (a local caller) only the slots apply.
+        At or above ``proof_watermark`` percent occupancy a new lease needs ``proved`` (else ProofRequired).
+        A repeat of a queued request returns that lease: nothing new, so no proof and no budget.
         """
         now = now or utc_now()
         g = await self.admit_mutation(sandbox, now=now)
         current = self.lease(sandbox.sandbox_id)
         if current is not None and current.state == "queued":
             return current, None
-        if current is not None and current.state == "active" and current.deadline > now:
-            raise LeaseRefused("lease_already_active")
-        if source is not None:
-            self._check_lease_budgets(source, sandbox.sandbox_id, now)
-        address, prefix = source or ("local", "local")
-        try:
-            child: Child | None = await self.supervisor.spawn(
-                sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
-            )
-        except SlotsFull:
-            if self._open_leases("state = 'queued'", ()) >= config.LEASE_QUEUE_MAX.value:
-                raise LeaseRefused("queue_full") from None
-            child = None
-        lease_id = f"ls-{secrets.token_hex(6)}"
-        with self._write() as c:
-            still = c.execute(
-                "SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open' AND active_generation = ?",
-                (sandbox.sandbox_id, g),
-            ).fetchone()
-            if still:
-                c.execute(
-                    "UPDATE demo_lease SET state = 'ended', ended_at = ?"
-                    " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
-                    (now, sandbox.sandbox_id),
-                )
-                c.execute(
-                    "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix, state,"
-                    " deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        lease_id,
-                        sandbox.sandbox_id,
-                        g,
-                        address,
-                        prefix,
-                        "active" if child else "queued",
-                        _plus(now, self.lease_s),
-                        now,
-                    ),
-                )
+        if current is not None and current.state == "active":
+            if current.deadline > now:
+                raise LeaseRefused("lease_already_active")
+            # Expired but not yet ended by the tick: its worker goes before a new lease starts one.
+            if self.supervisor.live(sandbox.sandbox_id, current.generation, "demo") is not None:
+                with contextlib.suppress(NoLiveWorker):
+                    await self.supervisor.kill(sandbox.sandbox_id, current.generation, kind="demo", why="lease expired")
+        async with self._lease_lock:
+            self._end_stale_queued(now)
+            if source is not None:
+                self._check_lease_budgets(source, sandbox.sandbox_id, now)
+            if proof_watermark is not None and not proved and self.lease_occupancy(now) >= proof_watermark:
+                raise ProofRequired()
+            waiting = self._open_leases("state = 'queued'", ())
+            child: Child | None = None
+            if waiting == 0 and self._leases_held(now) < self._demo_capacity():
+                try:
+                    child = await self.supervisor.spawn(
+                        sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
+                    )
+                except SlotsFull:
+                    child = None  # an ended lease's worker is still being reaped: wait in the queue
+            if child is None and waiting >= config.LEASE_QUEUE_MAX.value:
+                raise LeaseRefused("queue_full")
+            lease_id = f"ls-{secrets.token_hex(6)}"
+            address, prefix = source or ("local", "local")
+            with self._write() as c:
+                still = c.execute(
+                    "SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open' AND active_generation = ?",
+                    (sandbox.sandbox_id, g),
+                ).fetchone()
+                if still:
+                    c.execute(
+                        "UPDATE demo_lease SET state = 'ended', ended_at = ?"
+                        " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
+                        (now, sandbox.sandbox_id),
+                    )
+                    c.execute(
+                        "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix,"
+                        " state, deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            lease_id,
+                            sandbox.sandbox_id,
+                            g,
+                            address,
+                            prefix,
+                            "active" if child else "queued",
+                            _plus(now, self.lease_s),
+                            now,
+                        ),
+                    )
         if not still:
             # A closure won the race: the new worker must not outlive admission on g.
             if child is not None:
@@ -652,12 +728,32 @@ class Coordinator:
         assert lease is not None
         return lease, child
 
+    def _demo_capacity(self) -> int:
+        return int(getattr(getattr(self.supervisor, "slots", None), "capacity", {}).get("demo", 0))
+
     def _open_leases(self, where: str, params: tuple[Any, ...]) -> int:
         with db.read(self.conn):
             row = self.conn.execute(
                 f"SELECT COUNT(*) FROM demo_lease WHERE state IN ('queued', 'active') AND {where}", params
             ).fetchone()
         return int(row[0])
+
+    def _leases_held(self, now: str) -> int:
+        """Leases holding a demo slot: active and unexpired, whether or not their worker is alive."""
+        return self._open_leases("state = 'active' AND deadline > ?", (now,))
+
+    def _end_stale_queued(self, now: str) -> int:
+        """End queued leases whose sandbox no longer admits work on their generation (closing, breaker open,
+        quarantined, inactive, or moved on), so they stop holding queue places and source budgets."""
+        with self._write() as c:
+            return int(
+                c.execute(
+                    "UPDATE demo_lease SET state = 'ended', ended_at = ? WHERE state = 'queued' AND NOT EXISTS"
+                    " (SELECT 1 FROM sandbox s WHERE s.sandbox_id = demo_lease.sandbox_id AND s.status = 'open'"
+                    " AND s.active_generation = demo_lease.generation)",
+                    (now,),
+                ).rowcount
+            )
 
     def _check_lease_budgets(self, source: tuple[str, str], sandbox_id: str, now: str) -> None:
         """Per-source limits on other sandboxes' queued or unexpired leases, by keyed address and keyed prefix
@@ -673,13 +769,15 @@ class Coordinator:
         ):
             raise LeaseRefused("prefix_lease_budget")
 
-    def lease_occupancy(self) -> int:
-        """Active and queued leases as a percentage of the demo slots: what the proof-of-work watermark uses."""
-        capacity = getattr(getattr(self.supervisor, "slots", None), "capacity", {}).get("demo", 0)
-        return 100 * self._open_leases("1 = 1", ()) // max(1, capacity)
+    def lease_occupancy(self, now: str | None = None) -> int:
+        """Held and queued leases as a percentage of the demo slots: what the proof-of-work watermark uses."""
+        now = now or utc_now()
+        taken = self._leases_held(now) + self._open_leases("state = 'queued'", ())
+        return 100 * taken // max(1, self._demo_capacity())
 
     async def on_worker_exit(self, child: Child, exit_: WorkerExit) -> None:
-        """Supervisor callback: count a demo worker's operational failure; give a freed demo slot to a queue."""
+        """Supervisor callback: count a demo worker's operational failure. A worker's exit frees no lease, but a
+        queued lease that couldn't start while a worker was being reaped may start now."""
         if child.kind != "demo":
             return
         if exit_.signal is None and exit_.code not in (0, None):
@@ -687,42 +785,53 @@ class Coordinator:
         await self.promote_queued()
 
     async def promote_queued(self, *, now: str | None = None) -> int:
-        """Start workers for queued leases while demo slots are free, oldest first, one sandbox at a time.
+        """Start queued leases while leases hold fewer demo slots than there are, fairest first: the prefix with
+        the fewest held leases, then the oldest request, chosen again after every start.
 
         Each lease is checked against its sandbox after the spawn, as ``start_demo`` does; one sandbox's failure
         doesn't hold up the others.
         """
-        now = now or utc_now()
         started = 0
-        with db.read(self.conn):
-            queued = self.conn.execute(
-                "SELECT l.lease_id, l.sandbox_id, l.generation FROM demo_lease l JOIN sandbox s"
-                " ON s.sandbox_id = l.sandbox_id WHERE l.state = 'queued' AND s.status = 'open'"
-                " AND s.active_generation = l.generation"
-                # Fair across networks: prefixes with the fewest active leases go first, then the oldest.
-                " ORDER BY (SELECT COUNT(*) FROM demo_lease a WHERE a.state = 'active'"
-                " AND a.source_prefix = l.source_prefix), l.created_at, l.rowid"
-            ).fetchall()
-        for lease_id, sandbox_id, g in queued:
-            try:
-                await self.supervisor.spawn(sandbox_id, g, "demo", self.ledger_path(sandbox_id, g))
-            except SlotsFull:
-                break
-            except (db.StorageError, OSError, PidfdUnavailable, SupervisorError) as exc:
-                self.alarm("promotion_failed", sandbox_id, f"{type(exc).__name__}: {exc}")
-                continue
-            with self._write() as c:
-                updated = c.execute(
-                    "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'"
-                    " AND EXISTS (SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open'"
-                    " AND active_generation = ?)",
-                    (_plus(now, self.lease_s), lease_id, sandbox_id, g),
-                ).rowcount
-            if updated != 1:  # the lease ended or the sandbox began closing while the worker started
-                with contextlib.suppress(NoLiveWorker):
-                    await self.supervisor.kill(sandbox_id, g, kind="demo", why="lease no longer queued")
-                continue
-            started += 1
+        skipped: list[str] = []
+        async with self._lease_lock:
+            while True:
+                at = now or utc_now()
+                self._end_stale_queued(at)
+                if self._leases_held(at) >= self._demo_capacity():
+                    break
+                skip = f" AND l.lease_id NOT IN ({', '.join('?' * len(skipped))})" if skipped else ""
+                with db.read(self.conn):
+                    row = self.conn.execute(
+                        "SELECT l.lease_id, l.sandbox_id, l.generation FROM demo_lease l WHERE l.state = 'queued'"
+                        + skip
+                        + " ORDER BY (SELECT COUNT(*) FROM demo_lease a WHERE a.state = 'active' AND a.deadline > ?"
+                        " AND a.source_prefix = l.source_prefix), l.created_at, l.rowid LIMIT 1",
+                        (*skipped, at),
+                    ).fetchone()
+                if row is None:
+                    break
+                lease_id, sandbox_id, g = row
+                try:
+                    await self.supervisor.spawn(sandbox_id, g, "demo", self.ledger_path(sandbox_id, g))
+                except SlotsFull:
+                    break
+                except (db.StorageError, OSError, PidfdUnavailable, SupervisorError) as exc:
+                    self.alarm("promotion_failed", sandbox_id, f"{type(exc).__name__}: {exc}")
+                    skipped.append(lease_id)
+                    continue
+                with self._write() as c:
+                    updated = c.execute(
+                        "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'"
+                        " AND EXISTS (SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open'"
+                        " AND active_generation = ?)",
+                        (_plus(at, self.lease_s), lease_id, sandbox_id, g),
+                    ).rowcount
+                if updated != 1:  # the lease ended or the sandbox began closing while the worker started
+                    with contextlib.suppress(NoLiveWorker):
+                        await self.supervisor.kill(sandbox_id, g, kind="demo", why="lease no longer queued")
+                    skipped.append(lease_id)
+                    continue
+                started += 1
         return started
 
     def _active_lease(self, sandbox: Sandbox, now: str) -> Lease:
@@ -755,9 +864,14 @@ class Coordinator:
             raise LeaseRefused("worker_already_running")
         if await asyncio.to_thread(self._demo_starts_since, current, lease) >= config.RESTARTS_PER_LEASE.value:
             raise LeaseRefused("restart_budget")
-        return await self.supervisor.spawn(
-            current.sandbox_id, lease.generation, "demo", self.ledger_path(current.sandbox_id, lease.generation)
-        )
+        try:
+            return await self.supervisor.spawn(
+                current.sandbox_id, lease.generation, "demo", self.ledger_path(current.sandbox_id, lease.generation)
+            )
+        except SlotsFull:
+            raise
+        except SupervisorError as exc:  # another start of this worker won the race, or the service is stopping
+            raise LeaseRefused("worker_already_running" if "already" in str(exc) else "stopping") from exc
 
     def _demo_starts_since(self, sandbox: Sandbox, lease: Lease) -> int:
         with Ledger.open(self.ledger_path(sandbox.sandbox_id, lease.generation)) as led, db.read(led.conn):
@@ -810,6 +924,7 @@ class Coordinator:
                 await self.retry_breaker(s.sandbox_id)
                 done["breaker_retries"] += 1
         done["purged_generations"] = self._purge(now)  # on the loop's thread: it uses the coordinator's connection
+        await self.promote_queued(now=now)  # slots freed by expired leases go to queued ones
         return done
 
     def _purge(self, now: str) -> int:
@@ -920,7 +1035,7 @@ class Coordinator:
         self.alarm("reconcile_inconsistent", sandbox_id, detail)
 
     async def stop(self) -> None:
-        tasks = [*self.closures.values(), *self.recoveries.values()]
+        tasks = [*self.closures.values(), *self.recoveries.values(), *self._creations.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

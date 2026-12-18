@@ -12,6 +12,7 @@ import asyncio
 import ipaddress
 import json
 import shutil
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
@@ -27,15 +28,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import config, db, ledger
-from .coordinator import AdmissionRefused, BudgetSpent, Coordinator, LeaseRefused, Sandbox
+from .coordinator import AdmissionRefused, BudgetSpent, Coordinator, LeaseRefused, ProofRequired, Sandbox
 from .health import Health
-from .pow import Challenge, Challenges
+from .pow import Challenges
 from .session import COOKIE, Refused, RegistryBusy, SessionAuthority, now_ms
-from .supervisor import ExitNotObserved, NoLiveWorker, PidfdUnavailable, SlotsFull
+from .supervisor import ExitNotObserved, NoLiveWorker, PidfdUnavailable, SlotsFull, SupervisorError
 
 PREFIX = "/support/durable-approval-gate"
 API = f"{PREFIX}/api/v1"
 NO_STORE = {"Cache-Control": "no-store"}
+INT64_MAX = 2**63 - 1
+"""SQLite's largest integer: every integer query parameter is bounded by it, so none overflows a query."""
 
 
 class ApiError(Exception):
@@ -105,7 +108,10 @@ class BodyLimit:
             await error_response(400, "invalid_request", "more than one Content-Length")(scope, receive, send)
             return
         too_large = error_response(413, "body_too_large", f"at most {self.limit} bytes")
-        if lengths and (not lengths[0].isdigit() or int(lengths[0]) > self.limit):
+        if lengths and not (lengths[0].isdigit() and lengths[0].isascii()):
+            await error_response(400, "invalid_request", "Content-Length is not a number")(scope, receive, send)
+            return
+        if lengths and int(lengths[0]) > self.limit:
             await too_large(scope, receive, send)
             return
         chunks: list[bytes] = []
@@ -192,6 +198,11 @@ def create_app(
     async def _storage(request: Request, exc: db.StorageError) -> JSONResponse:
         return error_response(503, "storage_unavailable", "nothing was acknowledged", retryable=False)
 
+    @app.exception_handler(sqlite3.DatabaseError)
+    async def _registry_storage(request: Request, exc: sqlite3.DatabaseError) -> JSONResponse:
+        # The session registry is the kit's own SQLite file; its errors arrive unwrapped.
+        return error_response(503, "storage_unavailable", "nothing was acknowledged", retryable=False)
+
     @app.exception_handler(RegistryBusy)
     async def _registry_busy(request: Request, exc: RegistryBusy) -> JSONResponse:
         return error_response(503, "busy_retry", "nothing was issued; retry", retryable=True)
@@ -262,7 +273,7 @@ def create_app(
         except AdmissionRefused as exc:
             raise refusal(exc) from exc
 
-    def decidable(sandbox: Sandbox, generation: int) -> Path:
+    async def decidable(sandbox: Sandbox, generation: int) -> Path:
         """Admission for a decision on an existing action: the sandbox must admit work and ``generation`` must be
         the active one. An older generation is closed (410); one that doesn't exist yet is stale (409)."""
         try:
@@ -271,8 +282,10 @@ def create_app(
             raise refusal(exc) from exc
         if generation < current.active_generation:
             raise ApiError(410, "generation_closed", f"generation {generation} is closed")
-        path = coordinator.ledger_path(current.sandbox_id, generation)
-        if generation > current.active_generation or not path.exists():
+        path = None
+        if generation == current.active_generation:
+            path = await coordinator.materialized(current.sandbox_id, generation)
+        if path is None:
             raise ApiError(409, "stale_generation", f"generation {generation} has no ledger here")
         return path
 
@@ -375,13 +388,13 @@ def create_app(
         sandbox: Current,
         state: str | None = None,
         cursor: str | None = None,
-        generation: Annotated[int | None, Query(ge=1)] = None,
+        generation: Annotated[int | None, Query(ge=1, le=INT64_MAX)] = None,
     ) -> dict[str, Any]:
         if state is not None and state not in ledger.STATES:
             raise ApiError(422, "invalid_request", "unknown state", fields=["state"])
         g = chosen(sandbox, generation)
-        path = coordinator.ledger_path(sandbox.sandbox_id, g)
-        if not path.exists():
+        path = await coordinator.materialized(sandbox.sandbox_id, g)
+        if path is None:
             return {"sandbox_id": sandbox.sandbox_id, "generation": g, "actions": [], "next_cursor": None}
         page = await with_ledger(path, lambda led: led.actions(state=state, after=cursor))
         nxt = page[-1].action_id if len(page) == config.READ_PAGE_LIMIT.value else None
@@ -425,7 +438,7 @@ def create_app(
 
     @app.post(f"{API}/actions/{{action_id}}/approve")
     async def approve(action_id: str, body: ApproveBody, _: Origin, sandbox: Current) -> JSONResponse:
-        path = decidable(sandbox, body.generation)
+        path = await decidable(sandbox, body.generation)
         try:
             decision = await with_ledger(
                 path,
@@ -459,7 +472,7 @@ def create_app(
 
     @app.post(f"{API}/actions/{{action_id}}/reject")
     async def reject(action_id: str, body: RejectBody, _: Origin, sandbox: Current) -> JSONResponse:
-        path = decidable(sandbox, body.generation)
+        path = await decidable(sandbox, body.generation)
         try:
             decision = await with_ledger(
                 path, lambda led: led.reject(action_id, generation=body.generation, now=ledger.utc_now())
@@ -485,12 +498,12 @@ def create_app(
     @app.get(f"{API}/ledger")
     async def get_ledger(
         sandbox: Current,
-        after: Annotated[int, Query(ge=0)] = 0,
-        generation: Annotated[int | None, Query(ge=1)] = None,
+        after: Annotated[int, Query(ge=0, le=INT64_MAX)] = 0,
+        generation: Annotated[int | None, Query(ge=1, le=INT64_MAX)] = None,
     ) -> dict[str, Any]:
         g = chosen(sandbox, generation)
-        path = coordinator.ledger_path(sandbox.sandbox_id, g)
-        if not path.exists():
+        path = await coordinator.materialized(sandbox.sandbox_id, g)
+        if path is None:
             return {
                 "sandbox_id": sandbox.sandbox_id,
                 "generation": g,
@@ -514,11 +527,13 @@ def create_app(
 
     @app.get(f"{API}/receipts")
     async def get_receipts(
-        sandbox: Current, cursor: str | None = None, generation: Annotated[int | None, Query(ge=1)] = None
+        sandbox: Current,
+        cursor: str | None = None,
+        generation: Annotated[int | None, Query(ge=1, le=INT64_MAX)] = None,
     ) -> dict[str, Any]:
         g = chosen(sandbox, generation)
-        path = coordinator.ledger_path(sandbox.sandbox_id, g)
-        if not path.exists():
+        path = await coordinator.materialized(sandbox.sandbox_id, g)
+        if path is None:
             return {"sandbox_id": sandbox.sandbox_id, "generation": g, "receipts": [], "next_cursor": None}
         rows = await with_ledger(path, lambda led: led.receipts(after=cursor))
         nxt = rows[-1]["action_id"] if len(rows) == config.READ_PAGE_LIMIT.value else None
@@ -548,26 +563,22 @@ def create_app(
         if not settings.pidfd_available:
             raise ApiError(503, "worker_control_unavailable", controls()["detail"])
         source = authority.network_keys(address)
-        current = coordinator.lease(sandbox.sandbox_id)
-        if current is not None and current.state == "queued":
-            # A replay of a queued request: no new work, so no proof of work.
-            return JSONResponse(lease_body(current, None), status_code=202, headers=NO_STORE)
-        await admitted(sandbox)
-        proof: Challenge | None = None
-        if coordinator.lease_occupancy() >= config.POW_WATERMARK.value:
-            # Occupancy counts active and queued leases, not live processes: killing a worker frees no lease.
-            nonce, _sep, solution = (request.headers.get("x-field-proof") or "").partition(":")
-            proof = challenges.take(nonce or None, solution or None)
-            if proof is None:
-                c = challenges.issue()
-                raise ApiError(
-                    401,
-                    "proof_of_work_required",
-                    "solve the challenge and retry",
-                    challenge={"nonce": c.nonce, "bits": c.bits},
-                )
+        nonce, _sep, solution = (request.headers.get("x-field-proof") or "").partition(":")
+        proof = challenges.take(nonce or None, solution or None) if nonce else None
         try:
-            lease, child = await coordinator.start_demo(sandbox, source=source)
+            # Admission, a queued request's replay, the budgets, the slots and the proof-of-work watermark are all
+            # decided by the coordinator under one lock. Occupancy counts held and queued leases, not processes.
+            lease, child = await coordinator.start_demo(
+                sandbox, source=source, proof_watermark=config.POW_WATERMARK.value, proved=proof is not None
+            )
+        except ProofRequired:
+            c = challenges.issue()
+            raise ApiError(
+                401,
+                "proof_of_work_required",
+                "solve the challenge and retry",
+                challenge={"nonce": c.nonce, "bits": c.bits},
+            ) from None
         except Exception as exc:
             if proof is not None:
                 challenges.give_back(proof)  # refused for another reason: the visitor's work isn't lost
@@ -578,6 +589,8 @@ def create_app(
                 raise refusal(exc) from exc
             if isinstance(exc, PidfdUnavailable):
                 raise ApiError(503, "worker_control_unavailable", str(exc)) from exc
+            if isinstance(exc, SupervisorError):
+                raise ApiError(503, "busy_retry", "the worker couldn't be started; retry", retryable=True) from exc
             raise
         return JSONResponse(lease_body(lease, child), status_code=200 if child is not None else 202, headers=NO_STORE)
 
@@ -586,9 +599,9 @@ def create_app(
         lease = coordinator.lease(sandbox.sandbox_id)
         g = sandbox.active_generation
         live = coordinator.supervisor.live(sandbox.sandbox_id, g, "demo")
-        path = coordinator.ledger_path(sandbox.sandbox_id, g)
+        path = await coordinator.materialized(sandbox.sandbox_id, g)
         last = None
-        if path.exists():
+        if path is not None:
 
             def read(led: ledger.Ledger) -> Any:
                 with db.read(led.conn):
@@ -637,7 +650,8 @@ def create_app(
         try:
             child = await coordinator.restart(sandbox)
         except LeaseRefused as exc:
-            raise ApiError(429 if exc.reason == "restart_budget" else 409, exc.reason, demo="incomplete") from exc
+            status = {"restart_budget": 429, "stopping": 503}.get(exc.reason, 409)
+            raise ApiError(status, exc.reason, demo="incomplete") from exc
         except AdmissionRefused as exc:
             raise ApiError(409, exc.reason, demo="incomplete") from exc
         except SlotsFull as exc:
@@ -649,10 +663,23 @@ def create_app(
 
     # ---- events (SSE) ------------------------------------------------------------------------------------------
 
+    def resume_point(header: str | None, active: int, after: int) -> tuple[int, int]:
+        """Where a stream starts: after ``Last-Event-ID`` ("<generation>:<seq>") when it names a generation up to
+        the active one, otherwise after ``?after=`` in the active generation. Odd ids are ignored, never errors."""
+        last_g, sep, last_seq = (header or "").partition(":")
+        ok = sep and all(0 < len(x) <= 18 and x.isdigit() and x.isascii() for x in (last_g, last_seq))
+        if ok and 1 <= int(last_g) <= active:
+            return int(last_g), int(last_seq)
+        return active, after
+
     @app.get(f"{API}/events")
     async def events(
-        request: Request, session: Session, sandbox: Current, after: Annotated[int, Query(ge=0)] = 0
+        request: Request,
+        session: Session,
+        sandbox: Current,
+        after: Annotated[int, Query(ge=0, le=INT64_MAX)] = 0,
     ) -> StreamingResponse:
+        g, cursor = resume_point(request.headers.get("last-event-id"), sandbox.active_generation, after)
         if (
             streams.total >= config.SSE_TOTAL.value
             or streams.by_session.get(session, 0) >= config.SSE_PER_SESSION.value
@@ -672,12 +699,6 @@ def create_app(
             if streams.by_session[session] <= 0:
                 del streams.by_session[session]
 
-        # An EventSource reconnecting sends the last id it saw ("<generation>:<seq>"); resume after it.
-        g, cursor = sandbox.active_generation, after
-        last_g, sep, last_seq = request.headers.get("last-event-id", "").partition(":")
-        if sep and last_g.isdigit() and last_seq.isdigit() and 1 <= int(last_g) <= sandbox.active_generation:
-            g, cursor = int(last_g), int(last_seq)
-
         def events_after(seq: int) -> Callable[[ledger.Ledger], list[dict[str, Any]]]:
             return lambda led: led.events(after=seq)
 
@@ -694,9 +715,9 @@ def create_app(
                 if now_sb.active_generation != g:
                     g, cursor = now_sb.active_generation, 0
                     yield f"event: generation\ndata: {json.dumps({'generation': g})}\n\n".encode()
-                path = coordinator.ledger_path(sandbox.sandbox_id, g)
+                path = await coordinator.materialized(sandbox.sandbox_id, g)
                 # Each push comes from a fresh, bounded read that has ended before we yield.
-                rows = await with_ledger(path, events_after(cursor)) if path.exists() else []
+                rows = await with_ledger(path, events_after(cursor)) if path is not None else []
                 for row in rows:
                     cursor = row["seq"]
                     data = json.dumps({**row, "generation": g}, separators=(",", ":"))
@@ -707,8 +728,8 @@ def create_app(
                         yield b": keepalive\n\n"
                     await asyncio.sleep(config.SSE_POLL.value / 1000)
 
-        headers = {**NO_STORE, "X-Accel-Buffering": "no"}
         try:
+            headers = {**NO_STORE, "X-Accel-Buffering": "no"}
             return _Stream(gen(g, cursor), release, media_type="text/event-stream", headers=headers)
         except BaseException:
             release()
