@@ -165,10 +165,18 @@ def test_systemd_analyze_verify(tmp_path: Path) -> None:
         text = (DEPLOY / source).read_text()
         for k, v in values.items():
             text = text.replace(f"@{k}@", v)
-        assert "@" not in "\n".join(directives(text)), source  # every placeholder filled
+        # Every @NAME@ placeholder is filled; a bare "@" is legitimate (SystemCallFilter=@system-service).
+        assert not re.search(r"@[A-Z][A-Z0-9_]*@", "\n".join(directives(text))), source
         (tmp_path / name).write_text(text.replace("OnFailure=\n", ""))
         units.append(str(tmp_path / name))
     result = subprocess.run(["systemd-analyze", "verify", "--man=no", *units], capture_output=True, text=True)
     output = (result.stdout + result.stderr).splitlines()
-    problems = [ln for ln in output if PARSE_ERRORS.search(ln)]
+    # Only our drafts count: the verifier also loads the host's own units and may warn about them (a runner's
+    # snapd.service, say). A line that names a unit file outside tmp_path is about the host, not these drafts.
+    host = re.compile(r"^(/\S+?):\d+:")
+    problems = [
+        ln
+        for ln in output
+        if PARSE_ERRORS.search(ln) and not ((m := host.match(ln)) and not m.group(1).startswith(str(tmp_path)))
+    ]
     assert problems == [], problems

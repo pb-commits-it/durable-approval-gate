@@ -4,55 +4,97 @@
 
 An agent proposes a credit. A person approves it. You kill the worker that was about to post it. Nothing is lost and nothing is posted twice.
 
-That is the whole demo. The support desk of Cotter & Key, a fictional parts distributor, gets credit and return proposals from an agent reading support tickets. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. The design promise: once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service, and it ends in exactly one receipt, either applied once to the synthetic ledger or refused with a reason and no ledger change. The kill tests (planned, in Linux CI) exist to check that promise.
+That is the whole demo. Cotter & Key, a fictional parts distributor, has a support desk where an agent reads tickets and proposes credits and returns. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. The design promise is this: once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service. It ends in exactly one receipt, either applied once to the synthetic ledger or refused with a reason and no ledger change.
 
 ## Status
 
-In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step). The console is being built in its own slice. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in reviewed slices. Nothing is deployed and nothing is live on the internet.
+
+- **Built so far:** the toolchain and runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor and worker, closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, the console (`web/`, [ADR 0018](docs/adr/0018-console-on-the-real-api.md)), whose first view is the static seed and which, after Start the demo, shows only what the API and the event stream report, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step).
+- **Kill-test results are to be measured.** The matrix (`tests/killtest/`) needs Linux pidfds, so it runs in GitHub Actions, on every pull request and every push to `main`. The proof counts only the receipts of push runs on `main` (ADR 0016) and shows "to be measured" until those receipts are in `proof/receipts/`.
+- **The agent's proposals are example proposals,** fixed and written for this demo. No model runs anywhere in it. Real recordings come later as recorded-run bundles, and the labels change because the data changes.
 
 ## What's real and what's an example
 
-| Real, when the service runs | Example |
+| Real, whenever the service runs | Example |
 |---|---|
-| The gate, the policy, reservations, approvals, worker processes, `SIGKILL` and restart, the ledger, receipts and the event log | The agent's proposals: fixed example runs, labelled "Example proposals" |
+| The gate, the policy, reservations, approvals and rejections, worker processes, `SIGKILL` and restart (Linux), the ledger, receipts, the event log, reset and expiry | The agent's proposals ("Example proposals") |
 
 Every account, order, amount and ticket is synthetic, from a fixed seed (`src/approval_gate/seed/`).
 
-## Run the checks
+## The problem
 
-```sh
-uv sync --locked                                   # installs only the pinned interpreter (toolchain/)
-uv run --locked ruff check . && uv run --locked ruff format --check .
-uv run --locked mypy
-uv run --locked python -m tools.check_workflows     # the CI rules: pinned actions, permissions, runners
-uv run --locked pytest
-uv run --locked python -m approval_gate.runtime     # the interpreter and SQLite build this would run on
+An agent that can move money needs a person in the loop for the large amounts, and the loop has to hold when things crash. The usual failure is a gap between "approved" and "posted": the process dies after the approval but before the effect, and on restart the system either forgets the approval or applies it twice. A visitor should be able to cause that crash themselves, with a real `SIGKILL`, and check the result.
+
+## Constraints
+
+- **One small shared host.** One coordinator process, SQLite, and no extra daemons. Kubernetes never runs on the server.
+- **Public and anonymous.** Visitors get an anonymous session cookie with budgets per address and per network, and no `GET` ever creates state.
+- **Honest by construction.** Nothing on screen may claim a state the server doesn't hold.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser console] -- HTTPS --> N[nginx]
+  N -- seed/v1 static --> B
+  N -- api/v1 + session, Unix socket --> C
+  subgraph C[Coordinator process]
+    A[API v1] --- S[Session authority]
+    A --- K[Closure and drain scheduler]
+    K --- P[pidfd supervisor]
+  end
+  P -- spawn, pidfd_send_signal, waitid --> W1[Worker]
+  P --> W2[Drain worker]
+  T[systemd tick timer] -- one message, ctl.sock --> C
+  C -- one file per sandbox and generation --> L[(SQLite WAL, STRICT, triggers)]
+  W1 --> L
+  W2 --> L
 ```
 
-Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check; kill-test results come only from the Linux CI matrix (`tests/killtest/`).
+- **Approval** (`ledger.py`): one `BEGIN IMMEDIATE` transaction checks the payload digest, the generation and the deadline, reserves the line's capacity, and records the decision. If the line can't be reserved, the action is `Rejected` with a reason.
+- **Settlement** (`worker.py`): one transaction consumes the reservation and writes the receipt, the ledger entry and the balance (`Applied`). Or it releases the reservation and writes a conflict receipt with no ledger change (`DomainConflict`). There is no in-between state.
+- **Kill and restart** (`supervisor.py`): the worker is spawned with `close_fds=True` and held by a Linux pidfd. It is signalled only through that pidfd and reaped with `waitid(P_PIDFD)`. There is no PID fallback.
+- **Reset and expiry** (`coordinator.py`): close the generation, kill and reap its demo worker, drain every approval, run `wal_checkpoint(TRUNCATE)`, then advance. Each step is idempotent, and restart reconciliation resumes whichever step was interrupted.
+- **Triggers** (`schema/ledger_v1.sql`) hold the invariants independently of the code: append-only receipts, events and ledger entries; only the five transitions; no approval after closure; reservation capacity.
 
-## How it's built to hold
+## Decisions
 
-The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/README.md):
+The decision records are in [`docs/adr/`](docs/adr/README.md): D1–D11 from the project architecture, and 0012 onward for the detail it leaves open.
 
-- one coordinator process supervises workers through Linux pidfds, with no fallback (D1, D5);
-- an approval reserves capacity in the same SQLite transaction that records it (D2);
-- settlement writes each approval's one unique receipt, with every effect, in one transaction, with no in-between state to get stuck in (D3);
-- SQLite triggers hold the invariants the code isn't trusted with alone;
-- reset and expiry close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
+## Results
 
-## Run it locally
+**To be measured.** The proof page and `proof/` recompute every kill-test number from the CI receipts of push runs on `main`, keep failed runs, and show "to be measured" while none exist. Measured operating limits (memory, budgets, lease and retention times) are also still to be measured. Until then the configuration uses conservative values, each labelled as such (`GET api/v1/config`, ADR 0014).
+
+## What didn't work, and what changed
+
+- **macOS has no pidfd.** The service runs there, but kill and restart refuse instead of falling back to PIDs, so a local Mac run can't demonstrate the crash. Kill-and-restart walkthroughs run on Linux (`docs/walkthrough.md`), and kill-test results come only from Linux CI.
+- **`INSERT OR REPLACE` could get around the delete triggers.** With SQLite's `recursive_triggers` off (the default), `REPLACE` deletes a row without firing them. A review found it could reopen a closed generation. Every connection now turns recursive triggers on, and every write checks that it is on.
+- **The first workflow checker had holes:** YAML 1.1 booleans, duplicate keys, nested local actions, and escaped `secrets`. It now parses strictly and checks workflows and actions as what their callers expect.
+- **The first state-machine model test rarely reached a settlement conflict,** so it missed broken conflict code. It now aims outside returns at reserved lines, checks order lines every step, and is mutation-checked.
+
+## Run it
 
 ```sh
-scripts/walkthrough.sh   # loopback only; see docs/walkthrough.md
+uv sync --locked                                   # only the pinned interpreter (toolchain/)
+uv run --locked ruff check . && uv run --locked mypy && uv run --locked pytest
+scripts/walkthrough.sh                             # a local run, loopback only; docs/walkthrough.md
 ```
 
-On Linux this runs the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
+The console's checks (Node 24.8.0) are in [`web/README.md`](web/README.md):
+
+```sh
+cd web && npm ci --ignore-scripts && npm run lint && npm run typecheck && npm test && npm run build
+```
+
+Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check.
+
+On Linux the local run uses the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
 
 ## Repository guardrails
 
-`.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` are installed from `field-kit`. They check the commit identity and attribution locally; CI runs the same history check on every pull request.
+`.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` come from `field-kit` and check the commit identity and attribution locally. CI runs the same history check, a secret scan, lint, types, tests, the wheel build and the Linux kill-test matrix, every action pinned to a commit.
 
 ## Licence
 
-The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.
+The code is MIT-licensed (`LICENSE`). The vendored fonts in `web/src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1, with the licence texts beside them in `fonts/licenses/`.
