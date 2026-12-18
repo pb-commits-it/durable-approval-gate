@@ -66,6 +66,9 @@ def connect(path: Path, *, busy_timeout_ms: int, create: bool = False) -> sqlite
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA recursive_triggers = ON")
         verify_pragmas(conn, busy_timeout_ms)
+    except sqlite3.DatabaseError as exc:
+        conn.close()
+        raise StorageError(f"cannot use {path.name}: {exc}") from exc
     except BaseException:
         conn.close()
         raise
@@ -100,11 +103,11 @@ def write(conn: sqlite3.Connection, busy_timeout_ms: int) -> Iterator[sqlite3.Co
     """One ``BEGIN IMMEDIATE`` transaction. Commits on success; rolls back on any exception and re-raises."""
     if conn.in_transaction:
         raise StorageError("a transaction is already open on this connection")
-    verify_pragmas(conn, busy_timeout_ms)
     try:
+        verify_pragmas(conn, busy_timeout_ms)
         conn.execute("BEGIN IMMEDIATE")
-    except sqlite3.OperationalError as exc:
-        if _is_busy(exc):
+    except sqlite3.DatabaseError as exc:
+        if isinstance(exc, sqlite3.OperationalError) and _is_busy(exc):
             raise LockTimeout("write lock not obtained") from exc
         raise StorageError(str(exc)) from exc
     try:
@@ -130,8 +133,8 @@ def read(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         raise StorageError("a transaction is already open on this connection")
     try:
         conn.execute("BEGIN")
-    except sqlite3.OperationalError as exc:
-        if _is_busy(exc):
+    except sqlite3.DatabaseError as exc:
+        if isinstance(exc, sqlite3.OperationalError) and _is_busy(exc):
             raise LockTimeout("read snapshot not obtained") from exc
         raise StorageError(str(exc)) from exc
     try:
@@ -139,6 +142,8 @@ def read(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     except sqlite3.DatabaseError as exc:
         if isinstance(exc, sqlite3.IntegrityError):
             raise
+        if isinstance(exc, sqlite3.OperationalError) and _is_busy(exc):
+            raise LockTimeout("read interrupted by a lock") from exc
         raise StorageError(str(exc)) from exc
     finally:
         if conn.in_transaction:
