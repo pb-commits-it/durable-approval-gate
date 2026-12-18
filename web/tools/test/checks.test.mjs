@@ -119,9 +119,39 @@ describe('consistency', () => {
     expect(checkLabels('Demo · fictional client Synthetic data Example proposals · verified results').join()).toMatch(/"verified"/);
   });
 
-  test('the hero must say it is an illustration', () => {
-    const s = { state: 'Running', worker: 'Worker', upLabel: 'Uptime', held: '0', queue: '0', kills: '0', tags: [], plate: 'Browser simulation · looping', illus: 'Illustration of the steps; the console runs the real service.' };
-    expect(checkHero(s, { amounts: {}, base: null }).join()).toMatch(/not that it is an illustration/);
+  const hero = () => ({
+    state: 'Killed',
+    worker: 'Worker · killed',
+    held: '1',
+    queue: '1',
+    kills: '1',
+    ledgerN: '0007',
+    ledgerTotal: '$2,471.75',
+    tags: [
+      { id: 'A-1043', amt: '$612.50', state: 'Waiting' },
+      { id: 'A-1042', amt: '$1,240.00', state: 'Approved · held' },
+    ],
+    plate: 'Illustration · still frame',
+    illus: 'Illustration of one example run: start a worker, approve A-1035, approve A-1038, reject A-1041, kill the worker, approve A-1042, restart it. The ledger then reads #0008 and $3,711.75. Your run will differ; the console runs the real service.',
+    archEntry: '#0008',
+    archAmt: '$1,240.00',
+  });
+
+  test("the hero's approval stage, held still, shows what the service gave", () => {
+    expect(checkHero(hero(), null, 2)).toEqual([]);
+  });
+
+  test.each([
+    ['its plate says simulation', (s) => (s.plate = 'Browser simulation · looping'), /not that it is an illustration/],
+    ['its label names no run', (s) => (s.illus = 'Illustration of the steps; the console runs the real service.'), /doesn't name its example run/],
+    ['a stage shows another count than the service gave', (s) => (s.queue = '2'), /stage approve: the hero shows queue 2; the service gave 1|strip says queue 2/],
+    ['the strip shows a total the run never reads', (s) => (s.ledgerTotal = '$2,471.00'), /the example run has \$2,471\.75/],
+    ['a tag shows another amount', (s) => (s.tags[1].amt = '$1,204.00'), /A-1042 shows \$1,204\.00/],
+    ['the architecture writes another entry', (s) => (s.archEntry = '#0006'), /writes #0006/],
+  ])('the hero fails when %s', (_n, spoil, message) => {
+    const s = hero();
+    spoil(s);
+    expect(checkHero(s, null, 2).join('\n')).toMatch(message);
   });
 });
 

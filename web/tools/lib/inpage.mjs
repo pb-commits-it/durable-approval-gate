@@ -215,8 +215,6 @@ export function heroSnap() {
   const val = (d) => (d ? T(q('dd .sr-only', d) ?? q('dd', d)) : null);
   return {
     state: T(q('.readouts .ro-state dd')),
-    pid: val(cell('Pid')),
-    upLabel: T(q('.readouts .ro-up dt')),
     queue: val(cell('Queue')),
     held: val(cell('Held')),
     ledgerN: T(q('.readouts .ro-ledger dd > .scr > .sr-only')),

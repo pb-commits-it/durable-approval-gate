@@ -112,8 +112,8 @@
   z-index: 3;
   display: grid;
   /* Cells never shrink below their content. Each value reserves the width of its longest reading (below), so a value
-     that changes can't reach the next cell; when one row doesn't fit, the strip folds into two (end of file). */
-  grid-template-columns: minmax(min-content, 1.25fr) repeat(7, minmax(min-content, 1fr));
+     that changes can't reach the next cell. The five readouts are the example run's, from hero-path.json. */
+  grid-template-columns: minmax(min-content, 1.25fr) repeat(4, minmax(min-content, 1fr));
   border: 2px solid var(--ck-ink);
   background: var(--ck-paper-2);
   box-shadow: 4px 4px 0 rgba(21, 26, 24, 0.12);
@@ -127,12 +127,6 @@
 }
 .ro-state dd {
   min-width: 4.3em;
-}
-.ro-pid dd {
-  min-width: 5ch;
-}
-.ro-up dd {
-  min-width: 8ch;
 }
 .ro-n dd {
   min-width: 2ch;
@@ -724,19 +718,12 @@
     right: 0;
     top: auto;
     bottom: 0;
-    grid-template-columns: repeat(4, minmax(min-content, 1fr));
+    grid-template-columns: minmax(min-content, 1.25fr) repeat(4, minmax(min-content, 1fr));
     border-width: 2px 0 0;
     box-shadow: none;
   }
   .ro {
     padding: 7px 8px 8px;
-    border-bottom: 1px solid var(--ck-rule);
-  }
-  .ro:nth-child(4n) {
-    border-right: 0;
-  }
-  .ro:nth-child(n + 5) {
-    border-bottom: 0;
   }
   .ro dt {
     font-size: 8.5px;
@@ -914,18 +901,6 @@
   }
 }
 
-/* The status strip folds into two rows of four when one row of eight doesn't fit the drawing beside it. */
-@container hero-machine (max-width: 700px) {
-  .readouts {
-    grid-template-columns: repeat(4, minmax(min-content, 1fr));
-  }
-  .ro:nth-child(4n) {
-    border-right: 0;
-  }
-  .ro:nth-child(-n + 4) {
-    border-bottom: 1px solid var(--ck-rule);
-  }
-}
 
 /* The hero's loop is an illustration; the console runs the real service (ADR 0018). */
 .hero-illus {

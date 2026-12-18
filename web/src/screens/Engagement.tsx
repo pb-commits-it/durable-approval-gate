@@ -5,13 +5,14 @@ import type { TokenV, ViewModel, Focus } from '../scene/build';
 import { project, type Frame, type V3 } from '../scene/iso';
 import { X } from '../scene/build';
 import { ATTRACT_BEATS, THRESHOLD_CENTS } from '../lib/illustration';
+import { HERO, finalReadouts, heroLabel } from '../lib/heroPath';
 import { deriveView } from '../scene/view';
 import { newRequestId } from '../lib/api';
 import { armTicket } from '../lib/ticketLink';
 import { attractAt, attractSettled, beatAt, LOOP_MS, STILL_BEAT } from '../lib/attract';
 import { useReducedMotion, useSim } from '../lib/motion';
 import { matchRun, RUNS, type ExampleRun } from '../lib/runs';
-import { money, opLabel, span } from '../lib/format';
+import { money, opLabel, pad4 } from '../lib/format';
 import { href } from '../lib/route';
 import { Scramble } from '../ui/Scramble';
 
@@ -54,8 +55,8 @@ function Hero() {
       last = t;
       if (!document.hidden) {
         cur.advance(dt);
-        // Every pass replays the same story from the same seed, so the loop only ever proposes A-1042, the ID the
-        // console and the architecture section give the $1,240.00 credit.
+        // Every pass replays the same example run from the same start (hero-path.json), so its IDs and numbers are the
+        // ones the contract test checks against the service.
         if (cur.s.now - loopStart.current >= LOOP_MS) {
           cur = attractAt(0, 0);
           loopStart.current = 0;
@@ -82,16 +83,7 @@ function Hero() {
     setBeat(b);
   };
 
-  const w = sim.currentRun();
-  const dead = sim.lastExited();
   const status = s.worker.status;
-  const pid = status === 'running' && w ? String(w.pid) : status === 'dead' && dead ? String(dead.pid) : '—';
-  const up =
-    status === 'running' && w
-      ? span(s.now - w.startedAt)
-      : status === 'dead' && dead && dead.exitedAt != null
-        ? span(dead.exitedAt - dead.startedAt)
-        : '00:00:00';
   const held = s.actions.filter((a) => a.state === 'Approved').length;
   const waiting = s.actions.filter((a) => a.state === 'Waiting').length;
   const total = s.ledger.reduce((n, e) => n + e.cents, 0);
@@ -170,18 +162,6 @@ function Hero() {
             <dt>State</dt>
             <dd>{status === 'running' ? 'Running' : status === 'starting' ? 'Starting' : 'Killed'}</dd>
           </div>
-          <div class={`ro ro-pid ${status === 'dead' ? 'ro-dead' : ''}`}>
-            <dt>Pid</dt>
-            <dd>
-              <Scramble value={pid} />
-            </dd>
-          </div>
-          <div class="ro ro-up">
-            <dt>{status === 'dead' ? 'Up at kill' : 'Uptime'}</dt>
-            <dd>
-              <Scramble value={up} />
-            </dd>
-          </div>
           <div class="ro ro-n">
             <dt>Queue</dt>
             <dd>
@@ -204,12 +184,6 @@ function Hero() {
             </dd>
           </div>
           <div class="ro ro-n">
-            <dt>Events</dt>
-            <dd>
-              <Scramble value={String(s.seq)} />
-            </dd>
-          </div>
-          <div class="ro ro-n">
             <dt>Kills</dt>
             <dd>
               <Scramble value={String(s.kills)} />
@@ -227,7 +201,7 @@ function Hero() {
           Cotter &amp; Key's support agent proposes credits and returns. Anything at or over {money(THRESHOLD_CENTS)} waits at
           the gate for a person. Once it's approved, a crash can't lose it, and a restart posts it to the ledger once.
         </p>
-        <p class="hero-illus">Illustration of the steps; the console runs the real service.</p>
+        <p class="hero-illus">{heroLabel()}</p>
         <Ticket />
       </div>
 
@@ -461,7 +435,7 @@ const STEPS: Step[] = [
     focus: 'coord',
     title: 'A restart posts what was approved',
     text: "The coordinator logs the dead worker's exit and starts a new one. The new worker finds approved credits that haven't posted and posts each one once.",
-    tech: 'The coordinator reaps the worker through its pidfd and logs signal 9. The new worker runs a recovery scan (worker.recovery_scan) for committed Approved actions before it takes new work.',
+    tech: 'The coordinator reaps the worker through its pidfd and logs signal 9. The new worker settles every committed Approved action, oldest first, before it waits for new work.',
   },
   {
     focus: 'conflict',
@@ -472,14 +446,19 @@ const STEPS: Step[] = [
   },
 ];
 
+// The example run's posting (hero-path.json), the same entry and amount the hero shows.
+const POSTED = finalReadouts().posted!;
 const WRITES = [
   'reservation → consumed',
   'receipt → applied',
-  'ledger_entry #0008',
-  'account_balance + $1,240.00',
+  `ledger_entry #${pad4(POSTED.entry_no)}`,
+  `account_balance + ${money(POSTED.amount_cents)}`,
   'event · action.applied',
   'action.state = Applied',
 ];
+const OTHER_WAITING = HERO.before.waiting.find((w) => w.action_id !== HERO.credit)?.action_id ?? '';
+const CONFLICT = HERO.before.conflicts[0]?.action_id ?? '';
+const SHEETS = HERO.before.ledger.length;
 
 /** Sets a code label, drawing each " → " (the mono face has no arrow glyph); screen readers hear "to". */
 function Code({ text }: { text: string }) {
@@ -545,10 +524,10 @@ const smooth = (a: number, b: number, x: number) => {
 };
 
 function archVM(step: number, explode: number, writes: number, t: number, reduced: boolean): ViewModel {
-  const tokens: TokenV[] = [{ id: 'A-1043', p: [X.queue0, 1, 0], fill: 'hold', style: 0, label: 'A-1043', tag: 'wait', fresh: false }];
-  if (step === 3) tokens.push({ id: 'A-1042', p: [X.press, 1, 0], fill: 'enamel', style: 0, label: 'A-1042', tag: 'flight', fresh: false });
-  else tokens.push({ id: 'A-1042', p: [X.stage0, 1, 0], fill: 'enamel', style: 0, label: 'A-1042', tag: 'held', fresh: false });
-  if (step === 5) tokens.push({ id: 'A-1039', p: [X.press - 0.45, 0.3, 2.5], fill: 'stop', style: 0, label: 'A-1039', tag: 'conflict', fresh: false });
+  const tokens: TokenV[] = [{ id: OTHER_WAITING, p: [X.queue0, 1, 0], fill: 'hold', style: 0, label: OTHER_WAITING, tag: 'wait', fresh: false }];
+  if (step === 3) tokens.push({ id: HERO.credit, p: [X.press, 1, 0], fill: 'enamel', style: 0, label: HERO.credit, tag: 'flight', fresh: false });
+  else tokens.push({ id: HERO.credit, p: [X.stage0, 1, 0], fill: 'enamel', style: 0, label: HERO.credit, tag: 'held', fresh: false });
+  if (step === 5) tokens.push({ id: CONFLICT, p: [X.press - 0.45, 0.3, 2.5], fill: 'stop', style: 0, label: CONFLICT, tag: 'conflict', fresh: false });
   const cyc = (period: number) => (reduced ? 0.6 : (t % period) / period);
   return {
     t,
@@ -560,7 +539,7 @@ function archVM(step: number, explode: number, writes: number, t: number, reduce
     holdLamp: true,
     recLamp: step === 0,
     tokens,
-    sheets: 7,
+    sheets: SHEETS,
     moving: null,
     newSheet: step === 3 && writes > 0.98 ? 1 : 0,
     rollers: reduced || step === 2 ? 0 : t * 0.45,
@@ -739,11 +718,11 @@ function archStillVM(): ViewModel {
     holdLamp: true,
     recLamp: false,
     tokens: [
-      { id: 'A-1043', p: [X.queue0, 1, 0], fill: 'hold', style: 0, label: 'A-1043', tag: 'wait', fresh: false },
-      { id: 'A-1042', p: [X.stage0, 1, 0], fill: 'enamel', style: 0, label: 'A-1042', tag: 'held', fresh: false },
-      { id: 'A-1039', p: [X.press - 0.45, 0.3, 2.5], fill: 'stop', style: 0, label: 'A-1039', tag: 'conflict', fresh: false },
+      { id: OTHER_WAITING, p: [X.queue0, 1, 0], fill: 'hold', style: 0, label: OTHER_WAITING, tag: 'wait', fresh: false },
+      { id: HERO.credit, p: [X.stage0, 1, 0], fill: 'enamel', style: 0, label: HERO.credit, tag: 'held', fresh: false },
+      { id: CONFLICT, p: [X.press - 0.45, 0.3, 2.5], fill: 'stop', style: 0, label: CONFLICT, tag: 'conflict', fresh: false },
     ],
-    sheets: 7,
+    sheets: SHEETS,
     moving: null,
     newSheet: 0,
     rollers: 0,

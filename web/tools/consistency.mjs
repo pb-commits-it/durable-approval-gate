@@ -126,12 +126,10 @@ async function heroRuns(w, h) {
   const { ctx, page, errors } = await freshPage(browser, { w, h });
   await page.goto(`${server.base}/support/durable-approval-gate/`, { waitUntil: 'load' });
   await page.waitForSelector('.hero-machine .machine[data-placed]');
-  const c = { amounts: {}, base: null };
   const t0 = Date.now();
   while (Date.now() - t0 < 16500) {
     const s = await page.evaluate(heroSnap);
-    if (Number(s.ledgerN) < (c.base?.n ?? 0)) Object.assign(c, { amounts: {}, base: null });
-    tr.note(`loop, stage ${s.beat + 1}`, [...checkHero(s, c), ...checkLabels(await page.evaluate(visibleText))]);
+    tr.note(`loop, stage ${s.beat + 1}`, [...checkHero(s, null), ...checkLabels(await page.evaluate(visibleText))]);
     await wait(250);
   }
   const beats = await page.$$eval('.beat-btn', (b) => b.length);
@@ -141,19 +139,11 @@ async function heroRuns(w, h) {
       if (pause && pause.getAttribute('aria-pressed') !== 'true') pause.click();
       document.querySelectorAll('.beat-btn')[i].click();
     }, i);
-    const c2 = { amounts: {}, base: null };
+    // Held still, each stage shows exactly the readouts the service gave for it (src/lib/hero-path.json).
     for (let k = 0; k < 4; k++) {
       await wait(250);
       const s = await page.evaluate(heroSnap);
-      const P = checkHero(s, c2);
-      const expect = [
-        () => (s.tags.some((t) => t.state === 'Waiting') ? null : 'the hold stage shows no waiting tag'),
-        () => (Number(s.held) === 1 ? null : `the approval stage shows held ${s.held}`),
-        () => (s.state === 'Killed' ? null : `the kill stage shows ${s.state}`),
-        () => (s.state !== 'Killed' ? null : 'the restart stage still shows Killed'),
-      ][i]?.();
-      if (expect) P.push(expect);
-      tr.note(`stage ${i + 1} held`, P);
+      tr.note(`stage ${i + 1} held`, checkHero(s, null, i));
     }
   }
   results.push({ screen: 'hero', size: `${w}x${h}`, backend: server.backend, ...tr.done(), errors, serverErrors: [] });

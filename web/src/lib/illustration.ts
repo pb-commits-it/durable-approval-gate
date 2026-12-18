@@ -1,9 +1,10 @@
 import { money, opLabel, pad4 } from './format';
 import type { Op } from './seed';
+import { HERO, creditOf } from './heroPath';
 
 /**
- * The overview hero's illustration: a scripted loop of the steps (a hold, an approval, a kill, a restart that posts
- * once), drawn and labelled as an illustration. It talks to no service and claims no state; the console runs the real
+ * The overview hero's illustration: a scripted loop of one example run's steps (a hold, a kill, an approval while no
+ * worker runs, a restart that posts once), drawn and labelled as an illustration. It talks to no service and claims no state; the console runs the real
  * service through API v1. It is the design prototype's simulation, cut down to what the loop uses.
  */
 
@@ -18,7 +19,7 @@ export interface IllustrationRun {
 }
 
 export type ActionState = 'Waiting' | 'Approved' | 'Applied' | 'DomainConflict' | 'Rejected' | 'Expired';
-export const THRESHOLD_CENTS = 50_000;
+export const THRESHOLD_CENTS = HERO.threshold_cents;
 export const needsPerson = (cents: number) => cents >= THRESHOLD_CENTS;
 
 export const TIMING = {
@@ -560,78 +561,34 @@ export class Sim {
   // ---- seeds -------------------------------------------------------------
 
   /**
-   * The demo's history up to A-1042's proposal: ledger entries #0001 to #0007 (A-1033 to A-1038 and A-1040), A-1039's
-   * conflict and A-1041's rejection, 28 events. The console and the hero's loop both start from it, so the overview and
-   * the console give the same action the same ID. Returns the worker that ran it, still running.
+   * The state at the start of the hero's loop, built from the one example run in hero-path.json: its ledger entries,
+   * its conflict, its rejection and the two requests still waiting. Nothing here is typed by hand; a contract test
+   * replays the same run against the service and checks those values. Returns the worker, running.
    */
-  private seedHistory(): WorkerRun {
+  private seedFromPath(): WorkerRun {
     const s = this.s;
-    const at = (m: number, sec: number) => (m * 60 + sec) * 1000;
-    s.now = at(0, 0);
-    this.event('sandbox.minted', 'sbx-7f3a · generation 1 · policy v1 · threshold $500.00 · synthetic seed', 'info');
-    const w1 = this.spawnAt(at(0, 3.1));
-    this.event('worker.started', `pid ${w1.pid} · instance ${w1.instance} · start ticks ${w1.startTicks}`, 'ok', undefined, w1.startedAt);
-    s.worker = { status: 'running', run: w1.id, starting: null };
-
-    const early: [number, Op, number, 'policy' | 'visitor', string, string][] = [
-      [1033, 'credit', 4210, 'policy', 'ACCT-2290', '88-4731-2'],
-      [1034, 'return_credit', 31800, 'policy', 'ACCT-1186', '88-4740-1'],
-      [1035, 'credit', 105000, 'visitor', 'ACCT-4471', '88-4748-3'],
-      [1036, 'credit', 7525, 'policy', 'ACCT-3317', '88-4752-1'],
-      [1037, 'return_credit', 26000, 'policy', 'ACCT-2290', '88-4755-4'],
-      [1038, 'credit', 64000, 'visitor', 'ACCT-1186', '88-4760-2'],
-    ];
-    let t = at(0, 9);
-    for (const [n, op, cents, by, account, line] of early) {
-      const a = blankAction({ id: `A-${n}`, op, cents, account, line, run: `R-${String(n - 1032).padStart(2, '0')}`, proposedAt: t, state: 'Applied', decidedBy: by });
-      a.decidedAt = t + 2600;
-      a.approvedSeq = ++s.approvalSeq;
-      a.settledAt = t + 4800;
-      a.entry = s.ledger.length + 1;
+    const b = HERO.before;
+    s.now = 0;
+    const w = this.spawnAt(0);
+    s.worker = { status: 'running', run: w.id, starting: null };
+    this.event('worker.started', `pid ${w.pid} · instance ${w.instance} · start ticks ${w.startTicks}`, 'ok', undefined, -1);
+    const settled = (id: string, cents: number, account: string, state: ActionState) =>
+      blankAction({ id, cents, account, op: 'credit', state, proposedAt: -1, decidedAt: -1, settledAt: -1, decidedBy: 'visitor', approvedSeq: ++s.approvalSeq });
+    for (const e of b.ledger) {
+      const a = settled(e.action_id, e.amount_cents, e.account_id, 'Applied');
+      a.entry = e.entry_no;
       s.actions.push(a);
-      this.event('action.proposed', `A-${n} · ${opLabel(op)} ${money(cents)} to ${account}`, 'info', a.id, t);
-      this.event('action.approved', `A-${n} · by ${by} · amount reserved`, 'ok', a.id, a.decidedAt);
-      s.ledger.push({ no: a.entry, action: a.id, account, line, op, cents, at: a.settledAt });
-      s.balances[account] = (s.balances[account] ?? 0) + cents;
-      s.receipts.push({ action: a.id, status: 'applied', reason: null, worker: w1.id, at: a.settledAt });
-      this.event('action.applied', `A-${n} · receipt applied · ledger entry #${pad4(a.entry)}`, 'ok', a.id, a.settledAt);
-      t += at(0, 17);
+      s.ledger.push({ no: e.entry_no, action: a.id, account: a.account, line: a.line, op: a.op, cents: a.cents, at: -1 });
+      s.balances[a.account] = (s.balances[a.account] ?? 0) + a.cents;
+      s.receipts.push({ action: a.id, status: 'applied', reason: null, worker: w.id, at: -1 });
     }
-
-    const a39 = blankAction({
-      id: 'A-1039', run: 'R-07', ticket: 'T-5502', account: 'ACCT-3317', line: '88-4762-4',
-      item: 'Shaft seal, 2 in', op: 'return_credit', cents: 21400, proposedAt: at(2, 2.4),
-      state: 'DomainConflict', decidedBy: 'policy', decidedAt: at(2, 3.7), approvedSeq: ++s.approvalSeq,
-      settledAt: at(2, 6.1), reason: 'line_already_returned',
-    });
-    const a40 = blankAction({
-      id: 'A-1040', run: 'R-08', ticket: 'T-5508', account: 'ACCT-2290', line: '88-4770-F',
-      item: 'Freight, LTL', op: 'credit', cents: 8640, proposedAt: at(2, 10.8),
-      state: 'Applied', decidedBy: 'policy', decidedAt: at(2, 12.1), approvedSeq: ++s.approvalSeq,
-      settledAt: at(2, 14.5), entry: 7,
-    });
-    const a41 = blankAction({
-      id: 'A-1041', run: 'R-09', ticket: 'T-5511', account: 'ACCT-1186', line: '88-4783-1',
-      item: 'Gearmotor, 1 hp', op: 'credit', cents: 190000, proposedAt: at(2, 15.2),
-      state: 'Rejected', decidedBy: 'visitor', decidedAt: at(2, 21.7),
-    });
-    s.actions.push(a39, a40, a41);
-
-    this.event('action.proposed', 'A-1039 · return credit $214.00 to ACCT-3317 · run R-07', 'info', 'A-1039', a39.proposedAt);
-    this.event('action.approved', 'A-1039 · by policy · amount reserved', 'ok', 'A-1039', a39.decidedAt!);
-    this.event('action.domain_conflict', 'A-1039 · receipt rejected_domain_conflict · line_already_returned · no ledger change', 'warn', 'A-1039', a39.settledAt!);
-    s.receipts.push({ action: 'A-1039', status: 'rejected_domain_conflict', reason: 'line_already_returned', worker: w1.id, at: a39.settledAt! });
-
-    this.event('action.proposed', 'A-1040 · credit $86.40 to ACCT-2290 · run R-08', 'info', 'A-1040', a40.proposedAt);
-    this.event('action.approved', 'A-1040 · by policy · amount reserved', 'ok', 'A-1040', a40.decidedAt!);
-    s.ledger.push({ no: 7, action: 'A-1040', account: 'ACCT-2290', line: a40.line, op: 'credit', cents: 8640, at: a40.settledAt! });
-    s.balances['ACCT-2290'] = (s.balances['ACCT-2290'] ?? 0) + 8640;
-    s.receipts.push({ action: 'A-1040', status: 'applied', reason: null, worker: w1.id, at: a40.settledAt! });
-    this.event('action.applied', 'A-1040 · receipt applied · ledger entry #0007 · one COMMIT', 'ok', 'A-1040', a40.settledAt!);
-
-    this.event('action.proposed', 'A-1041 · credit $1,900.00 to ACCT-1186 · waits for a person', 'hold', 'A-1041', a41.proposedAt);
-    this.event('action.rejected', 'A-1041 · by visitor · nothing reserved', 'info', 'A-1041', a41.decidedAt!);
-    return w1;
+    for (const c of b.conflicts) {
+      s.actions.push(settled(c.action_id, c.amount_cents, c.account_id, 'DomainConflict'));
+      s.receipts.push({ action: c.action_id, status: 'rejected_domain_conflict', reason: null, worker: w.id, at: -1 });
+    }
+    for (const r of b.rejected) s.actions.push(settled(r.action_id, r.amount_cents, r.account_id, 'Rejected'));
+    for (const q of b.waiting) s.actions.push(blankAction({ id: q.action_id, cents: q.amount_cents, account: q.account_id, op: 'credit', proposedAt: -2000 }));
+    return w;
   }
 
   private spawnAt(at: number): WorkerRun {
@@ -642,75 +599,48 @@ export class Sim {
     return run;
   }
 
-  /**
-   * The hero's looping story: a hold, an approval, a kill mid-apply, a restart that posts once. It starts from the
-   * console's history (seedHistory), so the credit it proposes is A-1042 and it posts as ledger entry #0008, as in the
-   * console and the architecture section. Each pass of the loop starts again from this seed. Times are shifted so the
-   * loop starts at 0, which puts A-1042's proposal (600 ms in) at the console's 02:24.9.
-   */
+  /** The hero's loop starts from the example run's state, and each pass starts again from it. */
   private seedAttract() {
-    const s = this.s;
-    this.seedHistory();
-    const shift = -(2 * 60 + 24.3) * 1000;
-    for (const e of s.events) e.at += shift;
-    for (const w of s.workers) w.startedAt += shift;
-    for (const l of s.ledger) l.at += shift;
-    for (const r of s.receipts) r.at += shift;
-    for (const a of s.actions) {
-      a.proposedAt += shift;
-      if (a.decidedAt != null) a.decidedAt += shift;
-      if (a.settledAt != null) a.settledAt += shift;
-    }
-    s.now = 0;
-    s.nextId = 1042;
+    this.seedFromPath();
+    this.s.now = 0;
   }
 
   // ---- attract script ------------------------------------------------------
 
-  /** Beat-by-beat script used by the hero loop. Returns the loop length in ms. */
+  /** The example run's stages, one after another: the hold, the kill, the approval with no worker, the restart. */
   static attractScript(sim: Sim): number {
-    const run: IllustrationRun = {
-      id: 'R-10',
-      ticket: 'T-5517',
-      account: 'ACCT-4471',
-      line: '88-4841-3',
-      item: 'Flange bearing housing ×4',
-      op: 'credit',
-      cents: 124000,
-    };
-    let id = '';
     const t0 = sim.s.now;
     const at = (ms: number, fn: () => void) => sim.timers.push({ at: t0 + ms, fn });
-    at(600, () => {
-      id = sim.propose(run).id;
-    });
-    at(3600, () => {
-      sim.approve(id);
-    });
-    at(3600 + TIMING.gap + TIMING.travel + 520, () => {
-      sim.kill();
-    });
-    at(8800, () => {
-      sim.restart();
-    });
+    for (let i = 0; i < HERO.stages.length; i++) {
+      for (const step of HERO.stages[i].steps) {
+        at(ATTRACT_BEATS[i].at, () => {
+          if (step.do === 'kill') sim.kill();
+          else if (step.do === 'approve' && step.action) sim.approve(step.action);
+          else if (step.do === 'restart') sim.restart();
+        });
+      }
+    }
     return 15600;
   }
 }
 
+const credit = creditOf();
+const STAGE_TEXT: Record<string, { title: string; text: string }> = {
+  hold: { title: 'The hold', text: `${money(credit.amount_cents)} is at or over ${money(HERO.threshold_cents)}, so it waits at the gate for a person.` },
+  kill: { title: 'Worker killed', text: 'The worker is killed. Nothing was being posted, and no worker runs now.' },
+  approve: { title: 'Approval saved', text: 'A person approves it with no worker running. The approval is saved, and it holds.' },
+  restart: { title: 'Posted once', text: 'A new worker finds the saved approval and posts the credit to the ledger once.' },
+};
+const STAGE_AT: Record<string, { at: number; settle: number }> = {
+  hold: { at: 0, settle: 600 },
+  kill: { at: 3000, settle: 1100 },
+  approve: { at: 5200, settle: 1100 },
+  restart: { at: 8000, settle: TIMING.spawn + TIMING.scan + TIMING.travel + TIMING.press + TIMING.eject + 400 },
+};
+
 /**
- * The hero's stages. `at` is when each starts in the loop. `settle` is how long after that its outcome is complete: the
- * frame a stage shows when it's selected while paused or with reduced motion, so the drawing and counters match the
- * caption. "Posted once" settles after the new worker starts, carries the credit through the press and commits it.
+ * The hero's stages, in the example run's order (hero-path.json). `at` is when each starts in the loop. `settle` is how
+ * long after that its outcome is complete: the frame a stage shows when it's selected while paused or with reduced
+ * motion, which test/heroPath.test.ts checks against the readouts the service gave for that stage.
  */
-export const ATTRACT_BEATS = [
-  { at: 600, settle: 1600, key: 'hold', title: 'The hold', text: '$1,240.00 is at or over $500.00, so it waits at the gate for a person.' },
-  { at: 3600, settle: 1100, key: 'approve', title: 'Approval saved', text: 'A person approves it. The approval is saved before the worker picks up the credit.' },
-  { at: 3600 + TIMING.gap + TIMING.travel + 520, settle: 1100, key: 'kill', title: 'Worker killed', text: 'The worker is killed mid-update. Nothing is half-written, and the credit stays approved.' },
-  {
-    at: 8800,
-    settle: TIMING.spawn + TIMING.travel + TIMING.press + TIMING.eject + 400,
-    key: 'restart',
-    title: 'Posted once',
-    text: 'A new worker finds the saved approval and posts the credit to the ledger once.',
-  },
-] as const;
+export const ATTRACT_BEATS = HERO.stages.map((s) => ({ key: s.key, ...STAGE_AT[s.key], ...STAGE_TEXT[s.key] }));

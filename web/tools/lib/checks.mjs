@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // The evidence tools' verdicts, as pure functions of what the browser measured, so each can be shown to fail on a bad
 // case without a browser (tools/test/checks.test.mjs). The drivers (axe.mjs, overflow.mjs, ...) measure; these decide.
 
@@ -331,43 +332,47 @@ export const median = (xs) => {
 };
 const count = (xs) => xs.reduce((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {});
 
-// ---- the overview hero (an illustration; the prototype's checks, kept) --------------------------------------------
+// ---- the overview hero: an illustration of one example run (src/lib/hero-path.json) ---------------------------
 
-/** One ID per action on the overview: the hero uses the IDs the console's seed and the architecture section give. */
-export const OVERVIEW_IDS = { 'A-1042': '$1,240.00', 'A-1043': '$612.50', 'A-1039': '$214.00' };
+/** The example run behind the hero: its IDs and amounts, and the readouts the service gave at each stage. */
+export const HERO = JSON.parse(readFileSync(new URL('../../src/lib/hero-path.json', import.meta.url), 'utf8'));
+const heroAmounts = () => Object.fromEntries([...HERO.before.waiting, ...HERO.before.conflicts, ...HERO.before.rejected].map((a) => [a.action_id, money(a.amount_cents)]));
 
-export function checkHero(s, ctx) {
+/** One read of the hero against itself and against the example run. `stage` is set for a stage held still. */
+export function checkHero(s, ctx, stage = null) {
   const P = [];
+  const end = HERO.stages[HERO.stages.length - 1].expect;
   if (!/^Illustration · (looping|still frame)$/.test(s.plate ?? '')) P.push(`the hero's plate says "${s.plate}", not that it is an illustration`);
-  if (s.illus !== 'Illustration of the steps; the console runs the real service.') P.push('the hero does not say the console runs the real service');
+  const label = s.illus ?? '';
+  if (!/^Illustration of one example run: /.test(label) || !label.includes('Your run will differ')) P.push(`the hero's label doesn't name its example run: "${label}"`);
+  if (!label.includes(`#${pad4(end.ledger_entries)}`) || !label.includes(money(end.ledger_total_cents))) P.push(`the hero's label doesn't give the run's ledger #${pad4(end.ledger_entries)} and ${money(end.ledger_total_cents)}`);
+  const ids = heroAmounts();
   for (const t of s.tags) {
-    const want = OVERVIEW_IDS[t.id];
-    if (want && t.amt && t.amt !== want) P.push(`hero tag ${t.id} shows ${t.amt}; elsewhere on the overview ${t.id} is ${want}`);
-    const owner = Object.keys(OVERVIEW_IDS).find((k) => OVERVIEW_IDS[k] === t.amt);
-    if (owner && owner !== t.id) P.push(`hero tag ${t.id} shows ${t.amt}; elsewhere on the overview that action is ${owner}`);
+    if (ids[t.id] && t.amt && t.amt !== ids[t.id]) P.push(`hero tag ${t.id} shows ${t.amt}; the example run has ${t.id} at ${ids[t.id]}`);
+    if (!ids[t.id]) P.push(`hero tag ${t.id} isn't an action of the example run`);
   }
   const callout = { Running: ['Worker'], Killed: ['Worker · killed', 'Killed'], Starting: ['Worker · starting', 'Starting'] }[s.state];
   if (!callout || !callout.includes(s.worker)) P.push(`strip says ${s.state}; the worker callout says ${s.worker}`);
-  if ((s.upLabel === 'Up at kill') !== (s.state === 'Killed')) P.push(`strip shows "${s.upLabel}" while ${s.state}`);
   const appr = s.tags.filter((t) => /^Approved/.test(t.state)).length;
   const wait = s.tags.filter((t) => t.state === 'Waiting').length;
   if (Number(s.held) !== appr) P.push(`strip says held ${s.held}; the drawing shows ${appr} approved tag(s)`);
   if (Number(s.queue) !== wait) P.push(`strip says queue ${s.queue}; the drawing shows ${wait} waiting tag(s)`);
   if (s.state === 'Killed' && Number(s.kills) < 1) P.push('strip says Killed with 0 kills');
-  for (const t of s.tags) {
-    if (ctx.amounts[t.id] && t.amt && ctx.amounts[t.id] !== t.amt) P.push(`tag ${t.id} changed amount from ${ctx.amounts[t.id]} to ${t.amt}`);
-    if (t.amt) ctx.amounts[t.id] = t.amt;
+  if (s.ledgerTotal) {
+    const n = Number(s.ledgerN);
+    const known = [{ n: HERO.before.ledger.length, total: HERO.stages[0].expect.ledger_total_cents }, { n: end.ledger_entries, total: end.ledger_total_cents }];
+    const k = known.find((x) => x.n === n);
+    if (!k) P.push(`strip shows ledger ${s.ledgerN}, which the example run never reads`);
+    else if (cents(s.ledgerTotal) !== k.total) P.push(`strip shows ledger ${s.ledgerN} at ${s.ledgerTotal}; the example run has ${money(k.total)}`);
   }
-  const capAmt = /^(\$[\d,.]+) is at or over/.exec(s.caption ?? '')?.[1];
-  const tagAmt = s.tags[0]?.amt;
-  if (capAmt && tagAmt && capAmt !== tagAmt) P.push(`caption says ${capAmt}; the tag says ${tagAmt}`);
-  const n = Number(s.ledgerN);
-  if (ctx.base == null && n) ctx.base = { n, total: cents(s.ledgerTotal) };
-  else if (ctx.base && n === ctx.base.n + 1) {
-    const posted = Object.values(ctx.amounts)[0];
-    if (posted && cents(s.ledgerTotal) !== ctx.base.total + cents(posted)) P.push(`ledger went from ${ctx.base.n} entries to ${n} but the total is ${s.ledgerTotal}`);
-    if (s.archEntry && `#${pad4(n)}` !== s.archEntry) P.push(`the hero posts ledger entry #${pad4(n)}; the architecture section writes ${s.archEntry}`);
-    if (s.archAmt && posted && posted !== s.archAmt) P.push(`the hero posts ${posted}; the architecture section adds ${s.archAmt}`);
+  if (s.archEntry && end.posted && s.archEntry !== `#${pad4(end.posted.entry_no)}`) P.push(`the architecture section writes ${s.archEntry}; the example run posts #${pad4(end.posted.entry_no)}`);
+  if (s.archAmt && end.posted && s.archAmt !== money(end.posted.amount_cents)) P.push(`the architecture section adds ${s.archAmt}; the example run posts ${money(end.posted.amount_cents)}`);
+  if (stage != null) {
+    const want = HERO.stages[stage].expect;
+    const got = { worker: s.state === 'Running' ? 'running' : 'killed', queue: Number(s.queue), held: Number(s.held), ledger_entries: Number(s.ledgerN), kills: Number(s.kills) };
+    for (const [k, v] of Object.entries(got)) if (want[k] !== v) P.push(`stage ${HERO.stages[stage].key}: the hero shows ${k} ${v}; the service gave ${want[k]}`);
+    if (s.ledgerTotal && cents(s.ledgerTotal) !== want.ledger_total_cents) P.push(`stage ${HERO.stages[stage].key}: the hero shows ${s.ledgerTotal}; the service gave ${money(want.ledger_total_cents)}`);
   }
+  void ctx;
   return P;
 }
