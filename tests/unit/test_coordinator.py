@@ -113,6 +113,8 @@ async def test_breaker_opens_for_one_sandbox_keeps_its_work_and_spares_others(tm
     c = make(tmp_path, sup, drain_backoff_ms=1)
     bad, _ = await c.create_sandbox("bad")
     good, _ = await c.create_sandbox("good")
+    await c.wait_closure(bad.sandbox_id)  # the seed's recovery drain has settled before the drains start failing
+    await c.wait_closure(good.sandbox_id)
     sup.failing.add(bad.sandbox_id)
     _, bad_approved = waiting_and_approved(c, bad.sandbox_id, 1)
     _, good_approved = waiting_and_approved(c, good.sandbox_id, 1)
