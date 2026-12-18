@@ -220,13 +220,23 @@ class LedgerMachine(RuleBasedStateMachine):
             self.balances[p.account_id] += p.amount_cents
         assert s.status == ("applied" if m.state == "Applied" else "rejected_domain_conflict")
 
-    @rule(line=st.sampled_from(sorted(ln.line_id for ln in SMALL.lines)), target_reserved=st.booleans())
-    def return_recorded_elsewhere(self, line: str, target_reserved: bool) -> None:
-        """A pre-existing conflict (case R6): the line is returned outside the gate, often after a return was
-        approved on it, so that the settlement must become a DomainConflict."""
-        reserved = self.live_return_lines()
-        if target_reserved and reserved:
-            line = reserved[0]
+    @precondition(lambda self: bool(self.live_return_lines()))
+    @rule(data=st.data())
+    def return_recorded_elsewhere(self, data: st.DataObject) -> None:
+        """A pre-existing conflict (case R6): a line holding an approved return is returned outside the gate, so
+        its settlement must become a DomainConflict with no ledger change."""
+        line = data.draw(st.sampled_from(self.live_return_lines()))
+        self.led.conn.execute("UPDATE order_line SET returned = 1 WHERE line_id = ?", (line,))
+        self.lines[line].returned = True
+
+    @precondition(lambda self: any(not ln.returned for ln in self.lines.values()))
+    @rule(data=st.data())
+    def unreserved_line_returned_elsewhere(self, data: st.DataObject) -> None:
+        """A line returned outside the gate before any approval: later return approvals on it are refused."""
+        candidates = sorted(k for k, v in self.lines.items() if not v.returned and k not in self.live_return_lines())
+        if not candidates:
+            return
+        line = data.draw(st.sampled_from(candidates))
         self.led.conn.execute("UPDATE order_line SET returned = 1 WHERE line_id = ?", (line,))
         self.lines[line].returned = True
 
@@ -273,8 +283,24 @@ LedgerMachine.TestCase.settings = settings(
 TestLedgerStateMachine = LedgerMachine.TestCase
 
 
+class _Seeded(LedgerMachine):
+    pass
+
+
+_Seeded.TestCase.settings = settings(
+    max_examples=200,
+    stateful_step_count=35,
+    deadline=None,
+    derandomize=True,
+    database=None,
+    suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
+)
+
+
 def test_the_model_reaches_domain_conflicts() -> None:
-    """Guard against a model that never exercises settlement conflicts (it must, to catch broken code)."""
+    """Guard against a model that never exercises settlement conflicts (it must, to catch broken code).
+
+    Derandomized, so this guard is about the generator and is never flaky."""
     CONFLICTS.clear()
-    TestLedgerStateMachine().runTest()
+    _Seeded.TestCase().runTest()
     assert sum(CONFLICTS) > 0, "no DomainConflict settled in any example"
