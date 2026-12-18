@@ -53,7 +53,7 @@ The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/R
 scripts/walkthrough.sh   # loopback only; see docs/walkthrough.md
 ```
 
-On Linux this runs the real pidfd supervisor. On macOS the service runs, but worker kill and restart refuse, because there's no pidfd and no fallback.
+On Linux this runs the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
 
 ## Repository guardrails
 
@@ -61,4 +61,4 @@ On Linux this runs the real pidfd supervisor. On macOS the service runs, but wor
 
 ## Licence
 
-The code is MIT. The vendored fonts in `web/src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1, with the licence texts beside them in `fonts/licenses/`.
+The code is MIT-licensed (`LICENSE`). The vendored fonts in `web/src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1, with the licence texts beside them in `fonts/licenses/`.

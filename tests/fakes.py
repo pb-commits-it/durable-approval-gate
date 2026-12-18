@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from approval_gate.ledger import Ledger, utc_now
-from approval_gate.supervisor import Kind, NoLiveWorker, Slots, WorkerExit
+from approval_gate.supervisor import Kind, NoLiveWorker, Slots, SupervisorError, WorkerExit
 
 _pids = itertools.count(700_000)
 
@@ -36,7 +36,11 @@ class FakeChild:
 
 
 class InProcessSupervisor:
-    def __init__(self, *, demo_slots: int = 4, recovery_slots: int = 2) -> None:
+    def __init__(self, *, demo_slots: int = 4, recovery_slots: int = 2, spawn_delay_s: float = 0.0) -> None:
+        self.spawn_delay_s = spawn_delay_s
+        """Yield to the loop for this long inside ``spawn``, before the child is registered, as the real
+        supervisor does while it starts the process and records it. Races between requests show up only then."""
+        self._spawning: set[tuple[str, int, Kind]] = set()
         self.on_exit: Any = None
         self._tasks: set[asyncio.Task[None]] = set()
         self.slots = Slots(demo_slots, recovery_slots)
@@ -44,22 +48,40 @@ class InProcessSupervisor:
         self.failing: set[str] = set()  # sandboxes whose drain workers exit 75
         self.spawned: list[FakeChild] = []
 
+    def starting(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> bool:
+        return (sandbox_id, generation, kind) in self._spawning
+
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Any:
         return self.registry.get((sandbox_id, generation, kind))
 
     async def spawn(self, sandbox_id: str, generation: int, kind: Kind, ledger_path: Path) -> Any:
         key = (sandbox_id, generation, kind)
-        if key in self.registry:
-            raise RuntimeError("already running")
+        if key in self.registry or key in self._spawning:
+            raise SupervisorError(f"a {kind} worker already runs or is starting for {sandbox_id}")
         self.slots.acquire(kind)
+        self._spawning.add(key)
+        try:
+            if self.spawn_delay_s:
+                await asyncio.sleep(self.spawn_delay_s)
+            return self._start(sandbox_id, generation, kind, ledger_path)
+        except BaseException:
+            self.slots.release(kind)
+            raise
+        finally:
+            self._spawning.discard(key)
+
+    def _start(self, sandbox_id: str, generation: int, kind: Kind, ledger_path: Path) -> Any:
+        key = (sandbox_id, generation, kind)
         pid = next(_pids)
         with Ledger.open(ledger_path) as led:
-            run_id = led.record_worker_start(instance_id=f"f-{pid}", pid=pid, start_ticks=pid, now=utc_now())
+            run_id = led.record_worker_start(
+                instance_id=f"{'w' if kind == 'demo' else 'd'}-{pid}", pid=pid, start_ticks=pid, now=utc_now()
+            )
         child = FakeChild(
             sandbox_id,
             generation,
             kind,
-            f"f-{pid}",
+            f"{'w' if kind == 'demo' else 'd'}-{pid}",
             pid,
             pid,
             run_id,

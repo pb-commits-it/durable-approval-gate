@@ -5,7 +5,7 @@ CREATE TABLE sandbox (
   sandbox_id TEXT PRIMARY KEY,
   session_hash TEXT NOT NULL UNIQUE,
   active_generation INTEGER NOT NULL CHECK (active_generation >= 1),
-  status TEXT NOT NULL CHECK (status IN ('open', 'closing', 'inactive', 'breaker_open')),
+  status TEXT NOT NULL CHECK (status IN ('open', 'closing', 'inactive', 'breaker_open', 'quarantined')),
   visitor_deadline TEXT NOT NULL,
   created_at TEXT NOT NULL
 ) STRICT;
@@ -63,3 +63,32 @@ BEGIN SELECT RAISE(ABORT, 'generation_state_moves_forward_only'); END;
 CREATE TRIGGER generation_closure_intent_fixed BEFORE UPDATE ON generation
 WHEN OLD.closure_id IS NOT NULL AND (NEW.closure_id IS NOT OLD.closure_id OR NEW.closure_reason IS NOT OLD.closure_reason)
 BEGIN SELECT RAISE(ABORT, 'closure_intent_is_fixed'); END;
+
+-- A generation leaves 'ready' only with a recorded closure intent.
+CREATE TRIGGER generation_closes_with_intent BEFORE UPDATE OF file_state ON generation
+WHEN NEW.file_state IN ('closed', 'drained', 'purged') AND (NEW.closure_id IS NULL OR NEW.closure_reason IS NULL)
+BEGIN SELECT RAISE(ABORT, 'generation_closes_only_with_a_closure_intent'); END;
+
+-- Sandboxes and generations are never deleted; a sandbox's identity and deadline never change.
+CREATE TRIGGER sandbox_no_delete BEFORE DELETE ON sandbox
+BEGIN SELECT RAISE(ABORT, 'sandboxes_are_permanent'); END;
+CREATE TRIGGER generation_no_delete BEFORE DELETE ON generation
+BEGIN SELECT RAISE(ABORT, 'generations_are_permanent'); END;
+CREATE TRIGGER sandbox_identity_fixed BEFORE UPDATE ON sandbox
+WHEN NEW.sandbox_id IS NOT OLD.sandbox_id OR NEW.session_hash IS NOT OLD.session_hash
+  OR NEW.visitor_deadline IS NOT OLD.visitor_deadline OR NEW.created_at IS NOT OLD.created_at
+BEGIN SELECT RAISE(ABORT, 'sandbox_identity_is_fixed'); END;
+
+-- A lease's deadline is set when it becomes active and doesn't move after that.
+CREATE TRIGGER demo_lease_deadline_fixed BEFORE UPDATE OF deadline ON demo_lease
+WHEN NEW.deadline IS NOT OLD.deadline AND NOT (OLD.state = 'queued' AND NEW.state = 'active')
+BEGIN SELECT RAISE(ABORT, 'lease_deadline_is_fixed'); END;
+
+-- Leases are never deleted (so REPLACE can't get around the deadline rule) and only move forward.
+CREATE TRIGGER demo_lease_no_delete BEFORE DELETE ON demo_lease
+BEGIN SELECT RAISE(ABORT, 'leases_are_permanent'); END;
+CREATE TRIGGER demo_lease_state_forward BEFORE UPDATE OF state ON demo_lease
+WHEN NEW.state IS NOT OLD.state AND NOT (
+     (OLD.state = 'queued' AND NEW.state IN ('active', 'ended', 'expired'))
+  OR (OLD.state = 'active' AND NEW.state IN ('ended', 'expired')))
+BEGIN SELECT RAISE(ABORT, 'lease_state_moves_forward_only'); END;

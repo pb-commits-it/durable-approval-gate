@@ -23,7 +23,9 @@ from approval_gate.ledger import (
 )
 from tests.helpers import SMALL, new_ledger, start_worker, ts
 
+MIN_STEPS_BEFORE_CLOSE = 20
 THRESHOLD = 50_000
+CONFLICTS: list[int] = []
 
 
 @dataclass
@@ -58,10 +60,15 @@ class LedgerMachine(RuleBasedStateMachine):
         self.live: dict[str, tuple[str, int, str]] = {}  # action -> (line, amount, kind)
         self.balances = {a: 0 for a, _ in SMALL.accounts}
         self.acked: set[str] = set()
+        self.steps = 0
+        self.conflicts = 0
 
     def now(self) -> str:
         self.clock += 1
         return ts(self.clock)
+
+    def live_return_lines(self) -> list[str]:
+        return sorted({ln for ln, _, kind in self.live.values() if kind == "return"})
 
     # ---- the rules, written independently of the implementation ---------------------------------------------
 
@@ -92,6 +99,7 @@ class LedgerMachine(RuleBasedStateMachine):
 
     # ---- rules ----------------------------------------------------------------------------------------------
 
+    @precondition(lambda self: not self.closed)
     @rule(
         target=actions,
         line=st.sampled_from(sorted(ln.line_id for ln in SMALL.lines)),
@@ -100,22 +108,30 @@ class LedgerMachine(RuleBasedStateMachine):
         wrong_account=st.booleans(),
     )
     def propose(self, line: str, amount: int, op: str, wrong_account: bool) -> str:
+        self.steps += 1
         self.seq += 1
         account = self.lines[line].account
         if wrong_account:
             account = "ACCT-2" if account == "ACCT-1" else "ACCT-1"
         p = Proposal(f"req-{self.seq}", f"R-{self.seq}", f"T-{self.seq}", op, account, line, amount)
         now = self.now()
-        try:
-            a, created = self.led.propose(p, now=now)
-        except GenerationClosed:
-            assert self.closed
-            return "none"
-        assert created and not self.closed
+        a, created = self.led.propose(p, now=now)
+        assert created
         self.model[a.action_id] = ActionModel(p, "Waiting")
         if amount < THRESHOLD:
             self.decide(a.action_id, now)
         return a.action_id
+
+    @precondition(lambda self: self.closed)
+    @rule()
+    def propose_after_closure_is_refused(self) -> None:
+        self.seq += 1
+        p = Proposal(f"req-{self.seq}", "R-x", "T-x", "credit", "ACCT-1", "L-1", 1_000)
+        try:
+            self.led.propose(p, now=self.now())
+            raise AssertionError("a proposal was admitted after closure")
+        except GenerationClosed:
+            pass
 
     @rule(a=actions)
     def retry_proposal(self, a: str) -> None:
@@ -147,6 +163,9 @@ class LedgerMachine(RuleBasedStateMachine):
         except GenerationClosed:
             assert m.state == "Expired" or (m.state == "Waiting" and self.closed)
             return
+        except ConflictingDecision:
+            assert not tamper and m.state == "Rejected" and m.reason is None
+            return
         assert not tamper
         if m.state == "Waiting":
             self.decide(a, now)
@@ -177,6 +196,7 @@ class LedgerMachine(RuleBasedStateMachine):
 
     @rule()
     def settle(self) -> None:
+        self.steps += 1
         s = self.led.settle_next(worker_run_id=self.worker, now=self.now())
         pending = sorted((m.decided_at or "", aid) for aid, m in self.model.items() if m.state == "Approved")
         if not pending:
@@ -190,6 +210,7 @@ class LedgerMachine(RuleBasedStateMachine):
         del self.live[aid]
         if p.operation == "return_credit" and line.returned:
             m.state, m.reason = "DomainConflict", "line_already_returned"
+            self.conflicts += 1
         elif line.credited + p.amount_cents > line.invoiced:
             m.state, m.reason = "DomainConflict", "exceeds_refundable_amount"
         else:
@@ -199,13 +220,27 @@ class LedgerMachine(RuleBasedStateMachine):
             self.balances[p.account_id] += p.amount_cents
         assert s.status == ("applied" if m.state == "Applied" else "rejected_domain_conflict")
 
-    @rule(line=st.sampled_from(sorted(ln.line_id for ln in SMALL.lines)))
-    def return_recorded_elsewhere(self, line: str) -> None:
-        """A pre-existing conflict (case R6): the line is returned outside the gate, possibly after approval."""
+    @precondition(lambda self: bool(self.live_return_lines()))
+    @rule(data=st.data())
+    def return_recorded_elsewhere(self, data: st.DataObject) -> None:
+        """A pre-existing conflict (case R6): a line holding an approved return is returned outside the gate, so
+        its settlement must become a DomainConflict with no ledger change."""
+        line = data.draw(st.sampled_from(self.live_return_lines()))
         self.led.conn.execute("UPDATE order_line SET returned = 1 WHERE line_id = ?", (line,))
         self.lines[line].returned = True
 
-    @precondition(lambda self: not self.closed)
+    @precondition(lambda self: any(not ln.returned for ln in self.lines.values()))
+    @rule(data=st.data())
+    def unreserved_line_returned_elsewhere(self, data: st.DataObject) -> None:
+        """A line returned outside the gate before any approval: later return approvals on it are refused."""
+        candidates = sorted(k for k, v in self.lines.items() if not v.returned and k not in self.live_return_lines())
+        if not candidates:
+            return
+        line = data.draw(st.sampled_from(candidates))
+        self.led.conn.execute("UPDATE order_line SET returned = 1 WHERE line_id = ?", (line,))
+        self.lines[line].returned = True
+
+    @precondition(lambda self: not self.closed and self.steps >= MIN_STEPS_BEFORE_CLOSE)
     @rule()
     def close(self) -> None:
         c = self.led.close_admission(closure_id="c-1", reason="reset", now=self.now())
@@ -224,6 +259,8 @@ class LedgerMachine(RuleBasedStateMachine):
         assert got == want
         t = self.led.totals()
         assert t["balances"] == self.balances
+        rows = self.led.conn.execute("SELECT line_id, credited_cents, returned FROM order_line").fetchall()
+        assert {r[0]: (r[1], bool(r[2])) for r in rows} == {k: (v.credited, v.returned) for k, v in self.lines.items()}
         assert t["ledger_total_cents"] == sum(self.balances.values())
 
     @invariant()
@@ -232,6 +269,7 @@ class LedgerMachine(RuleBasedStateMachine):
         assert self.led.invariants(drained=drained, acknowledged=self.acked) == []
 
     def teardown(self) -> None:
+        CONFLICTS.append(self.conflicts)
         self.led.close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
@@ -243,3 +281,26 @@ LedgerMachine.TestCase.settings = settings(
     suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
 )
 TestLedgerStateMachine = LedgerMachine.TestCase
+
+
+class _Seeded(LedgerMachine):
+    pass
+
+
+_Seeded.TestCase.settings = settings(
+    max_examples=200,
+    stateful_step_count=35,
+    deadline=None,
+    derandomize=True,
+    database=None,
+    suppress_health_check=[HealthCheck.filter_too_much, HealthCheck.too_slow],
+)
+
+
+def test_the_model_reaches_domain_conflicts() -> None:
+    """Guard against a model that never exercises settlement conflicts (it must, to catch broken code).
+
+    Derandomized, so this guard is about the generator and is never flaky."""
+    CONFLICTS.clear()
+    _Seeded.TestCase().runTest()
+    assert sum(CONFLICTS) > 0, "no DomainConflict settled in any example"

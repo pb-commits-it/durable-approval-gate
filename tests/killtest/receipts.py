@@ -23,12 +23,11 @@ SCHEMA = "approval-gate.killtest.v1"
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def filesystem_type(path: Path) -> str | None:
+def filesystem_type(path: Path, info: Path = Path("/proc/self/mountinfo"), *, resolve: bool = True) -> str | None:
     """The filesystem type of the mount holding ``path``, from /proc/self/mountinfo (Linux)."""
-    info = Path("/proc/self/mountinfo")
     if not info.exists():
         return None
-    target = str(path.resolve())
+    target = str(path.resolve() if resolve else path)
     best, fstype = "", None
     for line in info.read_text().splitlines():
         left, _, right = line.partition(" - ")

@@ -10,6 +10,7 @@ import asyncio
 import os
 import signal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -30,6 +31,7 @@ def sup(c: Coordinator) -> Supervisor:
 async def ready_demo(h: Harness, c: Coordinator, session: str = "visitor") -> Sandbox:
     """A sandbox whose seed approvals are already settled, with a running (unpaused) demo worker."""
     s, _ = await c.create_sandbox(session)
+    await c.wait_closure(s.sandbox_id)  # the seed's recovery drain has finished and exited
     await c.start_demo(s)
     await until(lambda: approved_left(c, s) == 0, what="seed approvals to settle")
     return s
@@ -86,18 +88,28 @@ async def test_k1_kill_during_waiting(harness: Harness) -> None:
     harness.check(c, s, drained=True)
 
 
-@pytest.mark.killtest(case="K2-K4", title="Kill around the settlement commit", expected="settled")
 @pytest.mark.parametrize(
-    ("case", "point"),
-    [("K2", "apply.before_begin"), ("K3", "apply.before_commit"), ("K4", "apply.after_commit")],
+    "point",
+    [
+        pytest.param(
+            "apply.before_begin",
+            marks=pytest.mark.killtest(
+                case="K2", title="Kill after the approval commit, before settlement begins", expected="settled"
+            ),
+        ),
+        pytest.param(
+            "apply.before_commit",
+            marks=pytest.mark.killtest(case="K3", title="Kill at apply.before_commit", expected="settled"),
+        ),
+        pytest.param(
+            "apply.after_commit",
+            marks=pytest.mark.killtest(
+                case="K4", title="Kill at apply.after_commit, before the response", expected="settled"
+            ),
+        ),
+    ],
 )
-async def test_k2_k3_k4_kill_around_the_settlement_commit(harness: Harness, case: str, point: str) -> None:
-    harness.receipt.case = case
-    harness.receipt.title = {
-        "K2": "Kill after the approval commit, before settlement begins",
-        "K3": "Kill at apply.before_commit",
-        "K4": "Kill at apply.after_commit, before the response",
-    }[case]
+async def test_k2_k3_k4_kill_around_the_settlement_commit(harness: Harness, point: str) -> None:
     c = harness.coordinator()
     s = await ready_demo(harness, c)
     await kill(harness, c, s)
@@ -149,10 +161,14 @@ async def test_k5_coordinator_restart(harness: Harness) -> None:
 async def test_r1_two_workers(harness: Harness) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
+    await c.wait_closure(s.sandbox_id)
     for _ in range(5):
         harness.approve(c, s)
-    await asyncio.gather(c.start_demo(s), c.supervisor.spawn(s.sandbox_id, 1, "drain", c.ledger_path(s.sandbox_id, 1)))
+    _, drain = await asyncio.gather(
+        c.start_demo(s), sup(c).spawn(s.sandbox_id, 1, "drain", c.ledger_path(s.sandbox_id, 1))
+    )
     await until(lambda: approved_left(c, s) == 0, what="both workers to finish")
+    await drain.exited
     with c.open_ledger(s.sandbox_id, 1) as led:
         by_worker = [
             dict(r) for r in led.conn.execute("SELECT worker_run_id, COUNT(*) AS n FROM receipt GROUP BY worker_run_id")
@@ -216,46 +232,70 @@ async def test_r3_approve_against_reset(harness: Harness) -> None:
         assert problems == []
 
 
+def propose(c: Coordinator, s: Sandbox, request_id: str, op: str, line: str, account: str, cents: int) -> Any:
+    from approval_gate.ledger import Proposal
+
+    with c.open_ledger(s.sandbox_id, 1) as led:
+        action, _ = led.propose(
+            Proposal(request_id, f"R-{request_id}", f"T-{request_id}", op, account, line, cents), now=utc_now()
+        )
+    return action
+
+
+async def race_two_approvals(harness: Harness, c: Coordinator, s: Sandbox, a: Any, b: Any) -> list[Any]:
+    """Approve both at once from two connections; return both decisions."""
+
+    def approve(x: Any) -> Any:
+        with Ledger.open(c.ledger_path(s.sandbox_id, 1)) as led:
+            return led.approve(x.action_id, generation=1, payload_digest=x.payload_digest, now=utc_now())
+
+    decisions = list(await asyncio.gather(asyncio.to_thread(approve, a), asyncio.to_thread(approve, b)))
+    for d in decisions:
+        harness.receipt.observe(
+            "approve_response",
+            action_id=d.action.action_id,
+            outcome=d.outcome,
+            state=d.action.state,
+            reason=d.action.reason,
+        )
+        if d.outcome == "approved":
+            harness.receipt.acknowledged.append(d.action.action_id)
+    return decisions
+
+
 @pytest.mark.killtest(case="R4", title="Duplicate return reservation", expected="refused")
 async def test_r4_duplicate_return(harness: Harness) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
-    from approval_gate.ledger import Proposal
-
-    with c.open_ledger(s.sandbox_id, 1) as led:
-        first, _ = led.propose(
-            Proposal("r4-a", "R-r4a", "T-r4a", "return_credit", "ACCT-3317", "88-4893-2", 49_980), now=utc_now()
-        )
-        second, _ = led.propose(
-            Proposal("r4-b", "R-r4b", "T-r4b", "return_credit", "ACCT-3317", "88-4893-2", 49_980), now=utc_now()
-        )
-    harness.receipt.observe("proposals", first=first.state, second=second.state, second_reason=second.reason)
-    assert (
-        first.state == "Approved"
-        and second.state == "Rejected"
-        and second.reason in ("return_already_reserved", "exceeds_refundable_amount")
-    )
-    harness.receipt.acknowledged.append(first.action_id)
-    harness.check(c, s)
+    await c.wait_closure(s.sandbox_id)
+    # Two returns on one line, both within its capacity (2 x 60,000 <= 138,000): only the one-live-return rule
+    # can refuse the second.
+    a = propose(c, s, "r4-a", "return_credit", "88-4916-1", "ACCT-4471", 60_000)
+    b = propose(c, s, "r4-b", "return_credit", "88-4916-1", "ACCT-4471", 60_000)
+    assert a.state == b.state == "Waiting"
+    decisions = await race_two_approvals(harness, c, s, a, b)
+    outcomes = sorted((d.outcome, d.action.reason) for d in decisions)
+    assert outcomes == [("approved", None), ("refused", "return_already_reserved")]
+    await c.start_demo(s)
+    await until(lambda: approved_left(c, s) == 0, what="the approved return to settle")
+    harness.check(c, s, drained=True)
 
 
 @pytest.mark.killtest(case="R5", title="Credit over refundable capacity, refused at approval", expected="refused")
 async def test_r5_over_capacity(harness: Harness) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
-    from approval_gate.ledger import Proposal
-
-    with c.open_ledger(s.sandbox_id, 1) as led:
-        a, _ = led.propose(Proposal("r5", "R-r5", "T-r5", "credit", "ACCT-4471", "88-4916-1", 138_000), now=utc_now())
-        b, _ = led.propose(Proposal("r5b", "R-r5b", "T-r5b", "credit", "ACCT-4471", "88-4916-1", 1_000), now=utc_now())
-    harness.approve(c, s, a.action_id)
-    with c.open_ledger(s.sandbox_id, 1) as led:
-        refused = led.action(b.action_id)
-    harness.receipt.observe(
-        "second_credit", state=refused.state if refused else None, reason=refused.reason if refused else None
-    )
-    assert refused is not None and refused.state == "Rejected" and refused.reason == "exceeds_refundable_amount"
-    harness.check(c, s)
+    await c.wait_closure(s.sandbox_id)
+    # Each credit fits the line alone (138,000); together they don't (160,000).
+    a = propose(c, s, "r5-a", "credit", "88-4916-1", "ACCT-4471", 100_000)
+    b = propose(c, s, "r5-b", "credit", "88-4916-1", "ACCT-4471", 60_000)
+    assert a.state == b.state == "Waiting"
+    decisions = await race_two_approvals(harness, c, s, a, b)
+    outcomes = sorted((d.outcome, d.action.reason) for d in decisions)
+    assert outcomes == [("approved", None), ("refused", "exceeds_refundable_amount")]
+    await c.start_demo(s)
+    await until(lambda: approved_left(c, s) == 0, what="the approved credit to settle")
+    harness.check(c, s, drained=True)
 
 
 @pytest.mark.killtest(case="R6", title="A pre-existing conflict settles as DomainConflict", expected="settled")
@@ -309,21 +349,27 @@ async def test_n1_no_live_process(harness: Harness) -> None:
 
 @pytest.mark.killtest(case="N2", title="Exit not observed", expected="incomplete")
 async def test_n2_exit_not_observed(harness: Harness) -> None:
-    c = harness.coordinator(exit_timeout_ms=0)
+    c = harness.coordinator(exit_timeout_ms=300)
     s = await ready_demo(harness, c)
     child = sup(c).live(s.sandbox_id, 1, "demo")
     assert child is not None
+    loop = asyncio.get_running_loop()
+    loop.remove_reader(child.pidfd)  # the supervisor stops watching: the exit happens but isn't observed
     with pytest.raises(ExitNotObserved):
         await c.kill(s)
-    harness.receipt.observe("kill_reported_incomplete", slot_still_held=sup(c).slots.used["demo"] == 1)
-    await until(child.exited.done, what="the exit to be observed later")
-    assert sup(c).slots.used["demo"] == 0  # released only after the reap
+    held = sup(c).slots.used["demo"]
+    harness.receipt.observe("kill_reported_incomplete", slot_still_held=held == 1, child_registered=True)
+    assert held == 1 and sup(c).registry  # nothing is released before the reap
+    loop.add_reader(child.pidfd, sup(c)._on_readable, child)  # watching again: the exit is reaped now
+    await until(child.exited.done, what="the exit to be observed")
+    assert sup(c).slots.used["demo"] == 0 and child.exited.result().signal == signal.SIGKILL
 
 
 @pytest.mark.killtest(case="N3", title="pidfd unavailable: refused, no PID fallback", expected="refused")
 async def test_n3_pidfd_unavailable(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
+    await c.wait_closure(s.sandbox_id)
     monkeypatch.delattr(os, "pidfd_open")
     with pytest.raises(PidfdUnavailable):
         await c.start_demo(s)
@@ -381,11 +427,16 @@ async def test_l2_no_inherited_descriptors(harness: Harness) -> None:
     harness.env = lambda: {**Harness.env(harness), "KILLTEST_FD_REPORT": str(report)}  # type: ignore[method-assign]
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
-    await c.start_demo(s)
-    await until(report.exists)
+    await c.wait_closure(s.sandbox_id)
+    with c.open_ledger(s.sandbox_id, 1) as held:  # the parent holds SQLite descriptors while it spawns
+        held.approved_count()
+        parent = procinfo.open_fds()
+        await c.start_demo(s)
+        await until(report.exists)
     fds = [int(x) for x in report.read_text().split()]
-    harness.receipt.observe("worker_descriptors_before_handshake", fds=fds)
-    assert len(fds) <= 4  # stdin, stdout, stderr and the listing's own directory descriptor
+    harness.receipt.observe("worker_descriptors_before_handshake", fds=fds, parent_descriptors=len(parent))
+    assert {0, 1, 2} <= set(fds) and len(fds) <= 4  # the three standard streams and the listing's own descriptor
+    assert len(parent) > 4
 
 
 @pytest.mark.killtest(case="L3", title="Recovery slots stay available while demo slots are full", expected="settled")
@@ -394,8 +445,8 @@ async def test_l3_recovery_while_demo_full(harness: Harness) -> None:
     a = await ready_demo(harness, c, "visitor-a")
     b, _ = await c.create_sandbox("visitor-b")
     harness.approve(c, b)
-    with pytest.raises(Exception):  # noqa: B017 - the only demo slot is taken
-        await c.start_demo(b)
+    lease, worker = await c.start_demo(b)  # the only demo slot is taken: the lease queues
+    assert lease.state == "queued" and worker is None
     await c.request_closure(b.sandbox_id, "reset")
     await c.wait_closure(b.sandbox_id)
     harness.receipt.observe("drained_with_demo_full", demo_slots_used=sup(c).slots.used["demo"])
@@ -408,6 +459,7 @@ async def test_l4_wedged_sandbox(harness: Harness) -> None:
     c = harness.coordinator()
     bad, _ = await c.create_sandbox("bad")
     good, _ = await c.create_sandbox("good")
+    await asyncio.gather(c.wait_closure(bad.sandbox_id), c.wait_closure(good.sandbox_id))
     harness.fail_file.write_text(f"{bad.sandbox_id}_\n")
     harness.approve(c, bad)
     harness.approve(c, good)

@@ -14,6 +14,7 @@ def test_connect_applies_and_checks_the_contract(tmp_path: Path) -> None:
         "synchronous": 2,
         "foreign_keys": 1,
         "busy_timeout": 1234,
+        "recursive_triggers": 1,
     }
     assert conn.isolation_level is None
 
@@ -104,3 +105,44 @@ def test_schema_needs_the_callers_transaction(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "a.db", busy_timeout_ms=500, create=True)
     with pytest.raises(db.StorageError):
         db.apply_schema(conn, "ledger_v1.sql")
+
+
+def test_a_read_block_never_commits_a_write(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "a.db", busy_timeout_ms=500, create=True)
+    with db.write(conn, 500):
+        conn.execute("CREATE TABLE t (n INTEGER NOT NULL) STRICT")
+    with db.read(conn):
+        conn.execute("INSERT INTO t VALUES (1)")  # a mistake inside a read block
+    assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
+
+
+def test_extended_lock_codes_count_as_busy() -> None:
+    exc = sqlite3.OperationalError("database table is locked")
+    exc.sqlite_errorcode = 262  # SQLITE_LOCKED_SHAREDCACHE
+    assert db._is_busy(exc)
+
+
+def test_paths_with_uri_characters_open_the_right_file(tmp_path: Path) -> None:
+    odd = tmp_path / "a?b#c%d.db"
+    db.connect(odd, busy_timeout_ms=500, create=True).close()
+    assert odd.exists()
+
+
+def test_a_file_that_is_not_a_database_is_an_operational_error(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.db"
+    bad.write_bytes(b"not a database" * 100)
+    with pytest.raises(db.StorageError, match="cannot use"):
+        db.connect(bad, busy_timeout_ms=500)
+
+
+def test_operational_errors_inside_a_transaction_are_storage_errors(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "a.db", busy_timeout_ms=500, create=True)
+    with pytest.raises(db.StorageError), db.write(conn, 500):
+        conn.execute("SELECT * FROM no_such_table")
+    with pytest.raises(db.StorageError), db.read(conn):
+        conn.execute("SELECT * FROM no_such_table")
+    assert not conn.in_transaction
+    with db.write(conn, 500):
+        conn.execute("CREATE TABLE t (n INTEGER NOT NULL CHECK (n > 0)) STRICT")
+    with pytest.raises(sqlite3.IntegrityError), db.write(conn, 500):  # refusals stay what they are
+        conn.execute("INSERT INTO t VALUES (0)")
