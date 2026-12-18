@@ -1,0 +1,99 @@
+/* The field hub bar (src/hub-bar.ts): ink, 40 px tall, above any client's own chrome. */
+.fk-hub-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: var(--fk-layout-chrome-height);
+  padding: 0 24px;
+  background: var(--fk-hub-ink);
+  color: var(--fk-hub-on-ink);
+  font: var(--fk-weight-medium) var(--fk-size-bar) / 1 var(--fk-font-hub);
+  border-bottom: 1px solid var(--fk-hub-ink);
+}
+.fk-hub-home {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.fk-hub-home svg {
+  display: block;
+}
+.fk-hub-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--fk-hub-on-ink-dim);
+  white-space: nowrap;
+}
+.fk-hub-crumbs > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fk-hub-crumbs > span:last-child {
+  color: var(--fk-hub-on-ink);
+}
+/* A drawn rule, not a slash character: a separator is a graphic, held to the 3:1 graphics contrast. */
+.fk-hub-crumbs-sep {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  background: var(--fk-hub-on-ink-faint);
+  transform: rotate(20deg);
+}
+/* The plate sits at the bar's right, before the links. */
+.fk-hub-bar > .fk-plate,
+.fk-hub-bar > field-demo-label {
+  margin-left: auto;
+}
+.fk-hub-links {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  white-space: nowrap;
+}
+.fk-hub-links a {
+  padding: 6px 0;
+  color: var(--fk-hub-on-ink-dim);
+  text-decoration: none;
+}
+.fk-hub-links a:hover,
+.fk-hub-links a[aria-current='page'] {
+  color: var(--fk-hub-on-ink);
+}
+.fk-hub-links a[aria-current='page'] {
+  box-shadow: inset 0 -2px 0 var(--fk-hub-signal);
+}
+
+@media (max-width: 899px) {
+  .fk-hub-bar {
+    gap: 12px;
+    padding: 0 12px;
+  }
+  .fk-hub-crumbs,
+  .fk-hub-wide {
+    display: none;
+  }
+  .fk-hub-links {
+    gap: 12px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 899px) and (min-width: 600px) {
+  .fk-hub-crumbs {
+    display: flex;
+  }
+}
+@media (max-width: 359px) {
+  .fk-hub-bar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+}
