@@ -11,3 +11,6 @@ coverage/
 .out/
 .DS_Store
 .hypothesis/
+
+# Guardrail tools (installed by scripts/setup-guardrail-tools.sh)
+.toolchain/
