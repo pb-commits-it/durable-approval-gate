@@ -57,6 +57,11 @@ class SeedData:
     examples: tuple[ExampleProposal, ...]
     external_returns: tuple[tuple[str, str], ...] = field(default=())
     """(line_id, after_run_id): mark the line returned outside the gate once that example has been proposed."""
+    visitor_runs: tuple[ExampleProposal, ...] = field(default=())
+    """Example runs a visitor can ask the agent's proposal from (``POST actions``); not loaded at creation."""
+
+    def visitor_run(self, run_id: str, step: int) -> ExampleProposal | None:
+        return next((r for r in self.visitor_runs if (r.run_id, r.step) == (run_id, step)), None)
 
     def canonical(self) -> bytes:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":")).encode()
@@ -106,4 +111,11 @@ CLIENT_A = SeedData(
         ExampleProposal("R-11", 1, "T-5519", "return_credit", "ACCT-3317", "88-4857-1", 61_250),
     ),
     external_returns=(("88-4762-4", "R-07"),),
+    visitor_runs=(
+        ExampleProposal("R-12", 1, "T-5521", "credit", "ACCT-4471", "88-4916-1", 138_000),
+        ExampleProposal("R-13", 1, "T-5534", "credit", "ACCT-2290", "88-4920-F", 8_640),
+        ExampleProposal("R-14", 1, "T-5540", "return_credit", "ACCT-3317", "88-4893-2", 49_980),
+        ExampleProposal("R-15", 1, "T-5547", "return_credit", "ACCT-1186", "88-4901-1", 50_000),
+        ExampleProposal("R-16", 1, "T-5552", "return_credit", "ACCT-4471", "88-4777-2", 21_400),
+    ),
 )

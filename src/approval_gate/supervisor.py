@@ -127,8 +127,17 @@ OnExit = Callable[[Child, WorkerExit], Awaitable[None]]
 
 def launch(argv: Sequence[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
     """Exec a fresh worker: stdin is the handshake pipe, stdout is discarded, stderr is the service's journal,
-    and every other descriptor is closed (``close_fds=True``), so no SQLite or listener descriptor is inherited."""
-    return subprocess.Popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, close_fds=True, env=env)
+    and every other descriptor is closed (``close_fds=True``), so no SQLite or listener descriptor is inherited.
+
+    The worker starts its own session, so a terminal's Ctrl-C never reaches it: only the supervisor signals it."""
+    return subprocess.Popen(
+        list(argv),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        close_fds=True,
+        env=env,
+        start_new_session=True,
+    )
 
 
 class Supervisor:

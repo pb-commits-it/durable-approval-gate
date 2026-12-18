@@ -9,6 +9,7 @@ import asyncio
 import contextvars
 import threading
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -463,6 +464,32 @@ async def test_a_demo_workers_operational_exit_counts_toward_the_breaker(coord: 
     assert coord.breaker(s.sandbox_id)["failures"] == 1
 
 
+async def test_without_worker_control_a_closure_waits_and_counts_no_failure(tmp_path: Path) -> None:
+    c = make(tmp_path, InProcessSupervisor(), workers_available=False)
+    s, _ = await c.create_sandbox("h")
+    _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    assert c.sandbox(s.sandbox_id).status == "closing"  # type: ignore[union-attr]
+    assert c.breaker(s.sandbox_id)["failures"] == 0
+    assert any(a["kind"] == "worker_control_unavailable" for a in c.alarms)
+    with c.open_ledger(s.sandbox_id, 1) as led:
+        assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
+        assert led.meta().admission_closed  # closure step 1 committed; the drain waits for a worker
+    await c.stop()
+
+
+async def test_a_closure_with_nothing_approved_needs_no_worker(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")  # the seed's approvals settle while workers can start
+    c.workers_available = False
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    after = c.sandbox(s.sandbox_id)
+    assert after is not None and after.status == "open" and after.active_generation == 2
+    await c.stop()
+
+
 async def test_a_queued_lease_whose_sandbox_began_closing_is_not_started(tmp_path: Path) -> None:
     sup = InProcessSupervisor(demo_slots=1)
     c = make(tmp_path, sup)
@@ -482,11 +509,12 @@ async def test_a_queued_lease_whose_sandbox_began_closing_is_not_started(tmp_pat
         return child
 
     sup.spawn = spawn_then_close  # type: ignore[method-assign,assignment]
-    await c.kill(a)  # frees the slot; promotion starts b's worker, then sees b closing and withdraws it
+    await c.request_closure(a.sandbox_id, "reset")  # ends a's lease: promotion starts b's worker, then sees
+    await c.wait_closure(a.sandbox_id)  # b closing and withdraws it
     for _ in range(50):
         await asyncio.sleep(0)
     assert sup.live(b.sandbox_id, 1, "demo") is None
-    assert c.lease(b.sandbox_id).state == "queued"  # type: ignore[union-attr]
+    assert c.lease(b.sandbox_id).state == "ended"  # type: ignore[union-attr]  # b no longer admits work
     await c.stop()
 
 
@@ -512,11 +540,83 @@ async def test_one_broken_queued_sandbox_does_not_block_the_next(tmp_path: Path)
         return await real_spawn(sandbox_id, *args)  # type: ignore[arg-type]
 
     sup.spawn = broken_for_b  # type: ignore[method-assign,assignment]
-    await c.kill(a)
+    await c.request_closure(a.sandbox_id, "reset")  # ends a's lease and frees its slot
+    await c.wait_closure(a.sandbox_id)
     for _ in range(50):
         await asyncio.sleep(0)
     assert sup.live(d.sandbox_id, 1, "demo") is not None
     assert any(x["kind"] == "promotion_failed" for x in c.alarms)
+    await c.stop()
+
+
+async def test_an_expired_lease_without_a_worker_gives_its_slot_to_the_queue(tmp_path: Path) -> None:
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup, lease_s=1)
+    sup.on_exit = c.on_worker_exit
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    await c.start_demo(a)
+    assert (await c.start_demo(b))[0].state == "queued"
+    await c.kill(a)  # a's lease still holds the slot
+    assert c.lease(b.sandbox_id).state == "queued"  # type: ignore[union-attr]
+    later = (datetime.now(UTC) + timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    await c.tick(now=later)  # a's lease expires with no worker to exit; the tick hands its slot on
+    assert c.lease(b.sandbox_id).state == "active"  # type: ignore[union-attr]
+    assert sup.live(b.sandbox_id, 1, "demo") is not None
+    await c.stop()
+
+
+async def test_a_queued_lease_ends_when_its_sandbox_stops_admitting(tmp_path: Path) -> None:
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup)
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    await c.start_demo(a, source=("addr-a", "net-a"))
+    await c.start_demo(b, source=("addr-b", "net-b"))
+    with c._write() as w:
+        w.execute("UPDATE sandbox SET status = 'quarantined' WHERE sandbox_id = ?", (b.sandbox_id,))
+    await c.tick()
+    assert c.lease(b.sandbox_id).state == "ended"  # type: ignore[union-attr]
+    assert c.lease_occupancy() == 100  # only a's lease is left
+    await c.stop()
+
+
+async def test_promotion_is_fair_across_prefixes_on_every_start(tmp_path: Path) -> None:
+    sup = InProcessSupervisor(demo_slots=2)
+    c = make(tmp_path, sup, lease_s=1)
+    sup.on_exit = c.on_worker_exit
+    boxes = {}
+    for name in ("x", "y", "a1", "a2", "b1"):
+        boxes[name], _ = await c.create_sandbox(name)
+    await c.start_demo(boxes["x"], source=("addr-x", "net-x"))
+    await c.start_demo(boxes["y"], source=("addr-y", "net-y"))
+    for name, net in (("a1", "net-a"), ("a2", "net-a"), ("b1", "net-b")):  # queued in this order
+        assert (await c.start_demo(boxes[name], source=(f"addr-{name}", net)))[0].state == "queued"
+    later = (datetime.now(UTC) + timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    await c.tick(now=later)  # both slots free at once
+    states = {n: c.lease(boxes[n].sandbox_id).state for n in ("a1", "a2", "b1")}  # type: ignore[union-attr]
+    assert states == {"a1": "active", "a2": "queued", "b1": "active"}  # one each, not both to net-a
+    await c.stop()
+
+
+async def test_a_restart_that_loses_to_a_closure_leaves_no_worker(tmp_path: Path) -> None:
+    sup = InProcessSupervisor()
+    c = make(tmp_path, sup)
+    s, _ = await c.create_sandbox("h")
+    await c.start_demo(s)
+    await c.kill(s)
+    real_spawn = sup.spawn
+
+    async def spawn_then_close(*args: object) -> object:
+        child = await real_spawn(*args)  # type: ignore[arg-type]
+        with c._write() as w:
+            w.execute("UPDATE sandbox SET status = 'closing' WHERE sandbox_id = ?", (s.sandbox_id,))
+        return child
+
+    sup.spawn = spawn_then_close  # type: ignore[method-assign,assignment]
+    with pytest.raises(AdmissionRefused, match="closing"):
+        await c.restart(s)
+    assert sup.live(s.sandbox_id, 1, "demo") is None
     await c.stop()
 
 
@@ -538,7 +638,11 @@ async def test_stopping_during_a_drain_leaves_the_workers_exit_for_the_superviso
     a cancelled future makes the shutdown raise CancelledError instead (seen in CI as a teardown error in R2)."""
     sup = HeldDrains()
     c = make(tmp_path, sup)
-    s, _ = await c.create_sandbox("h")  # its seed approvals start a recovery drain
+    sup.release.set()
+    s, _ = await c.create_sandbox("h")  # the seed's approvals settle during creation
+    sup.release.clear()  # from here on, drain workers run until released
+    waiting_and_approved(c, s.sandbox_id, 1)
+    c.wake(s)  # no lease: the approval settles in a recovery drain
     for _ in range(500):
         if sup.live(s.sandbox_id, 1, "drain") is not None:
             break

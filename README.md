@@ -8,7 +8,7 @@ That is the whole demo. The support desk of Cotter & Key, a fictional parts dist
 
 ## Status
 
-In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, and the Linux kill-test matrix. The API and the console are **planned** for the next slices. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, and API v1 with field-kit's visitor-session authority. The console is **planned** for the next slice. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
 
 ## What's real and what's an example
 
@@ -40,6 +40,14 @@ The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/R
 - settlement writes each approval's one unique receipt, with every effect, in one transaction, with no in-between state to get stuck in (D3);
 - SQLite triggers hold the invariants the code isn't trusted with alone;
 - reset and expiry close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
+
+## Run it locally
+
+```sh
+scripts/walkthrough.sh   # loopback only; see docs/walkthrough.md
+```
+
+On Linux this runs the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
 
 ## Repository guardrails
 
