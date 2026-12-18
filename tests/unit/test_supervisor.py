@@ -117,8 +117,9 @@ def test_no_pid_based_signal_or_reap_anywhere_in_the_service() -> None:
                 owner = node.func.value
                 if isinstance(owner, ast.Name) and (owner.id, node.func.attr) in FORBIDDEN_CALLS:
                     found.append(f"{path.name}:{node.lineno} {owner.id}.{node.func.attr}")
-                via_supervisor = (isinstance(owner, ast.Attribute) and owner.attr == "supervisor") or (
-                    isinstance(owner, ast.Name) and owner.id == "supervisor"
+                # coordinator.kill and supervisor.kill are the pidfd path itself; anything else named .kill isn't.
+                via_supervisor = (isinstance(owner, ast.Attribute) and owner.attr in ("supervisor", "coordinator")) or (
+                    isinstance(owner, ast.Name) and owner.id in ("supervisor", "coordinator")
                 )
                 if node.func.attr in ("send_signal", "terminate") or (node.func.attr == "kill" and not via_supervisor):
                     found.append(f"{path.name}:{node.lineno} .{node.func.attr}")
