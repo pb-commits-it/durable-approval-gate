@@ -123,9 +123,7 @@ ROUND_2 = [
         "duplicate key",
     ),
     (
-        GOOD.replace(
-            "jobs:\n", "base: &b {runs-on: ubuntu-22.04}\njobs:\n  merged:\n    <<: *b\n    steps: []\n"
-        ),
+        GOOD.replace("jobs:\n", "base: &b {runs-on: ubuntu-22.04}\njobs:\n  merged:\n    <<: *b\n    steps: []\n"),
         "anchors and aliases",  # refused before merge keys are even considered
     ),
     # decoded secrets (R2-02)
@@ -190,9 +188,7 @@ def test_default_files_skip_virtualenvs(tmp_path: Path) -> None:
 
 
 def test_digest_pinned_containers_pass(tmp_path: Path) -> None:
-    text = job_line(f"    container: node@{DIGEST}\n    services:\n      db:\n        image: pg@{DIGEST}\n")(
-        GOOD
-    )
+    text = job_line(f"    container: node@{DIGEST}\n    services:\n      db:\n        image: pg@{DIGEST}\n")(GOOD)
     assert problems(tmp_path, text) == []
 
 

@@ -233,9 +233,7 @@ class Checker:
                 and all(v in ("read", "none") for v in perms.values())
             )
             if not narrows:
-                problems.append(
-                    f"{path}: job {name} permissions may only narrow contents: read, got {perms!r}"
-                )
+                problems.append(f"{path}: job {name} permissions may only narrow contents: read, got {perms!r}")
         if "secrets" in job:
             problems.append(f"{path}: job {name} passes secrets")
         if "uses" in job:
@@ -258,9 +256,7 @@ class Checker:
                 for svc, spec in services.items():
                     image = spec.get("image") if isinstance(spec, dict) else None
                     if not (isinstance(image, str) and DIGEST.fullmatch(image)):
-                        problems.append(
-                            f"{path}: job {name} service {svc} image not pinned by digest: {image!r}"
-                        )
+                        problems.append(f"{path}: job {name} service {svc} image not pinned by digest: {image!r}")
         problems += self.steps(job.get("steps"), path, f"job {name}", stack)
         return problems
 

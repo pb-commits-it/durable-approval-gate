@@ -60,9 +60,7 @@ def test_wal_probe_on_a_missing_directory_is_false(tmp_path: Path) -> None:
     assert runtime.wal_supported(tmp_path / "absent") is False
 
 
-def test_cli_exits_nonzero_when_the_wal_directory_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_exits_nonzero_when_the_wal_directory_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert runtime.main(["--wal-dir", str(tmp_path / "absent")]) == 1
     assert '"wal_on_dir": false' in capsys.readouterr().out
 

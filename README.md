@@ -8,7 +8,7 @@ That is the whole demo. The support desk of Cotter & Key, a fictional parts dist
 
 ## Status
 
-In development, built in reviewed slices. This first slice holds the toolchain, the runtime check, CI and the decision records; the service, its SQLite schema, the worker supervisor and the console are **planned** for the next slices. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, and the SQLite ledger (schema, triggers, the approve and settle transactions, and their tests). The worker supervisor, the API and the console are **planned** for the next slices. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
 
 ## What's real and what's an example
 
@@ -16,7 +16,7 @@ In development, built in reviewed slices. This first slice holds the toolchain, 
 |---|---|
 | The gate, the policy, reservations, approvals, worker processes, `SIGKILL` and restart, the ledger, receipts and the event log | The agent's proposals: fixed example runs, labelled "Example proposals" |
 
-Every account, order, amount and ticket will be synthetic, from fixed seeds.
+Every account, order, amount and ticket is synthetic, from a fixed seed (`src/approval_gate/seed/`).
 
 ## Run the checks
 
@@ -36,9 +36,9 @@ Tests that need Linux (pidfd) are skipped by name on other systems and reported 
 The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/README.md):
 
 - one coordinator process will supervise workers through Linux pidfds, with no fallback (D1, D5);
-- an approval will reserve capacity in the same SQLite transaction that records it (D2);
-- a worker will settle each approval into one unique receipt in one transaction, with no in-between state to get stuck in (D3);
-- SQLite triggers will hold the invariants the code isn't trusted with alone;
+- an approval reserves capacity in the same SQLite transaction that records it (D2);
+- settlement writes each approval's one unique receipt, with every effect, in one transaction, with no in-between state to get stuck in (D3);
+- SQLite triggers hold the invariants the code isn't trusted with alone;
 - reset and expiry will close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
 
 ## Repository guardrails
