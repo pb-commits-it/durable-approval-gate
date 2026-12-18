@@ -10,3 +10,6 @@ coverage/
 .state/
 .out/
 .DS_Store
+
+# Guardrail tools (installed by scripts/setup-guardrail-tools.sh)
+.toolchain/
