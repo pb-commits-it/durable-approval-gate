@@ -30,8 +30,14 @@ jobs:
           persist-credentials: false
       - name: Install gitleaks (pinned, checksum verified)
         run: scripts/ci/install-gitleaks.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install the pinned font tools the history check uses for vendored fonts
+        run: scripts/setup-guardrail-tools.sh
       - name: Check every commit in this change
         env:
+          GUARDRAILS_PYTHON: .toolchain/guardrails/bin/python
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
