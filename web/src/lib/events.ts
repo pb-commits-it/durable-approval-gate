@@ -68,7 +68,7 @@ export interface StreamOptions {
 
 /**
  * Keeps one event stream open until stopped. After a dropped connection it reconnects with a doubling wait (1 s to
- * 16 s): reconnecting at once in a loop would load the shared host for nothing while it is down.
+ * 16 s): reconnecting at once in a loop would load the service for nothing while it is down.
  */
 export function openStream(o: StreamOptions): () => void {
   const f = o.fetcher ?? ((...a: Parameters<typeof fetch>) => fetch(...a));

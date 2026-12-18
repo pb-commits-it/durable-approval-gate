@@ -29,7 +29,7 @@ export function useStore(store: ConsoleStore): ConsoleState {
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-/** "Local run" only when this page really comes from this machine; never "live". */
+/** "Local run" only when the page comes from a loopback address; never "live". */
 export const isLocalRun = () => LOOPBACK.has(location.hostname);
 
 // ---- parts -------------------------------------------------------------------------------------------------------

@@ -54,7 +54,7 @@ export interface ConsoleState {
 
 type Listener = () => void;
 
-/** Full length of one settlement transition in the drawing (travel, press and eject), as in direction 1. */
+/** Full length of one settlement transition in the drawing (travel, press and eject), as in the design. */
 export const SETTLE_MS = 2750;
 
 export class ConsoleStore {

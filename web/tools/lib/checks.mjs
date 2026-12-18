@@ -312,7 +312,7 @@ export function inputVerdict(c) {
   return { pass: problems.length === 0, problems };
 }
 
-/** Lighthouse mobile targets: direction 1's final build scored 99 or 100, LCP about 1.4 s, CLS 0, TBT under 50 ms. */
+/** Lighthouse mobile targets: the design prototype scored 99 or 100, with LCP about 1.4 s, CLS 0 and TBT under 50 ms. */
 export const LH_TARGET = { performance: 0.99, lcpMs: 2500, cls: 0.01, tbtMs: 50 };
 export function lighthouseVerdict(runs, target = LH_TARGET) {
   const problems = [];
@@ -331,7 +331,7 @@ export const median = (xs) => {
 };
 const count = (xs) => xs.reduce((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {});
 
-// ---- the overview hero (an illustration; direction 1's checks, kept) --------------------------------------------
+// ---- the overview hero (an illustration; the prototype's checks, kept) --------------------------------------------
 
 /** One ID per action on the overview: the hero uses the IDs the console's seed and the architecture section give. */
 export const OVERVIEW_IDS = { 'A-1042': '$1,240.00', 'A-1043': '$612.50', 'A-1039': '$214.00' };

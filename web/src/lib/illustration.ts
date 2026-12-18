@@ -4,7 +4,7 @@ import type { Op } from './seed';
 /**
  * The overview hero's illustration: a scripted loop of the steps (a hold, an approval, a kill, a restart that posts
  * once), drawn and labelled as an illustration. It talks to no service and claims no state; the console runs the real
- * service through API v1. This is direction 1's browser simulation, cut down to what the loop uses.
+ * service through API v1. It is the design prototype's simulation, cut down to what the loop uses.
  */
 
 export interface IllustrationRun {

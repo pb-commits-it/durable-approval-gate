@@ -78,7 +78,7 @@ export function visibleText() {
 
 /**
  * Page-level horizontal overflow, text past the viewport edge, text cut by an overflow:hidden box, and pairs of
- * visible text boxes that overlap (direction 1's overflow scan, kept as it was).
+ * visible text boxes that overlap (the design prototype's overflow scan, kept as it was).
  */
 export function layoutScan() {
   const de = document.documentElement;

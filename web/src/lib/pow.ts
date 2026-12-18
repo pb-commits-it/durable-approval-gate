@@ -1,6 +1,6 @@
 /**
  * The demo lease's proof of work (src/approval_gate/pow.py): find a solution so that sha256(`${nonce}:${solution}`)
- * starts with at least `bits` zero bits. It is a cost control on the shared host, never authentication.
+ * starts with at least `bits` zero bits. It is a cost control for the service, never authentication.
  *
  * Messages here are under 56 bytes, so each try is one SHA-256 block; a small synchronous hash is far faster than an
  * awaited `crypto.subtle.digest` per try. The search runs in slices that yield to the page between them.

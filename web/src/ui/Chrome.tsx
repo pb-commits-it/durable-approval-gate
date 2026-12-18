@@ -1,7 +1,7 @@
 import { CK_LOGO, CK_MARK, FIELD_LOGO, HUB_BAR } from 'virtual:chrome-markup';
 import { HUB, href, type Route } from '../lib/route';
 
-/** The labels every screen carries (rule 14 and the console's honesty rule). The plate holds the first. */
+/** The labels every screen carries, because every client here is fictional and every number synthetic. The plate holds the first. */
 export const LABELS = ['Demo · fictional client', 'Synthetic data', 'Example proposals'] as const;
 
 /** The `field` hub bar from @field-kit/design (rendered at build time; see ui/chrome-markup.ts). */

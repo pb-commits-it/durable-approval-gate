@@ -1,6 +1,6 @@
 /**
  * The proof screen's data: `proof/approval-gate.proof.v1.json`, written from the kill-test receipts by the proof tool
- * at build time (on the slice 7 branch; this branch only reads it). Every result number on the proof screen
+ * at build time (the slice 7 build step; this code only reads it). Every result number on the proof screen
  * comes from this file. A missing or unreadable file reads as "to be measured", so the page then shows no results.
  */
 

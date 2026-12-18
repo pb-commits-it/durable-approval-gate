@@ -1,6 +1,6 @@
 :root {
   /* Every colour and face comes from @field-kit/design's tokens (vendor/field-kit-design/css/tokens.css); these short
-     names are the ones direction 1's styles use. */
+     names are the ones the console's styles use. */
   /* field: the hub, an instrument maker's mark */
   --f-ink: var(--fk-hub-ink);
   --f-ink-2: var(--fk-hub-ink-2);

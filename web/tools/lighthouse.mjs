@@ -1,6 +1,6 @@
 // Usage: node tools/lighthouse.mjs [--backend=real|dev | --base=...] [--runs=3] [--out=dir] [--json=summary.json]
 // Lighthouse mobile (its default form factor and simulated throttling) on the overview's hero and on the console, one
-// run after another, with nothing else running. Targets: direction 1's final build (performance 99 or 100, LCP about
+// run after another, with nothing else running. Targets: the design prototype's (performance 99 or 100, LCP about
 // 1.4 s, CLS 0, TBT under 50 ms); see LH_TARGET in lib/checks.mjs. Exits 1 if any run misses a target.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
