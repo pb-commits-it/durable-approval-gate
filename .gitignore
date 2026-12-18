@@ -10,3 +10,4 @@ coverage/
 .state/
 .out/
 .DS_Store
+.hypothesis/
