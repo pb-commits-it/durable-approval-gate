@@ -34,6 +34,7 @@ from fastapi import FastAPI
 
 from . import config, ctl, procinfo, runtime, session
 from .app import Settings, Stopping, create_app
+from .containment import Containment
 from .coordinator import Coordinator
 from .health import Health
 from .supervisor import Supervisor
@@ -120,6 +121,12 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     where.add_argument("--listen", help="serve on HOST:PORT; the host must be a loopback address")
     p.add_argument("--ctl", type=Path, help="control socket for the timer's tick (Linux, SO_PEERCRED)")
     p.add_argument("--self-tick", type=int, default=0, help="local runs only: tick every N seconds in-process")
+    p.add_argument(
+        "--tick-interval",
+        type=int,
+        default=60,
+        help="seconds between the timer's ticks; health goes stale after two intervals without one",
+    )
     p.add_argument("--web-dir", type=Path, help="local runs only: serve the built console from here")
     p.add_argument("--health-socket", type=Path)
     p.add_argument("--sibling", action="append", default=[], help="another owner's health slug")
@@ -149,7 +156,11 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
     if ns.localhost_cookie_without_secure and not ns.origin.startswith("http://localhost:"):
         raise SystemExit("--localhost-cookie-without-secure needs an http://localhost:<port> origin")
 
-    supervisor = Supervisor()
+    containment = Containment.detect()
+    containment.setup()
+    if not containment.available:
+        print(f"worker cgroup leaves unavailable: {containment.reason}", file=sys.stderr)
+    supervisor = Supervisor(containment=containment)
     # Without pidfd no worker can start: nothing tries to drain, and nothing counts that as a drain failure.
     coordinator = Coordinator(ns.state_dir, supervisor=supervisor, workers_available=pidfd)
     supervisor.on_exit = coordinator.on_worker_exit
@@ -160,8 +171,9 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         ns.state_dir,
         ns.health_socket,
         tuple(ns.sibling),
-        tick_interval_s=ns.self_tick or 60,
+        tick_interval_s=ns.self_tick or ns.tick_interval,
         authority=authority,
+        containment=containment,
     )
 
     async def tick() -> None:
