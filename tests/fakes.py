@@ -61,7 +61,7 @@ class InProcessSupervisor:
             sandbox_id,
             generation,
             kind,
-            f"f-{pid}",
+            f"{'w' if kind == 'demo' else 'd'}-{pid}",
             pid,
             pid,
             run_id,
