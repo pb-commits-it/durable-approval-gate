@@ -1,4 +1,4 @@
-import { clientLogoSVG, fieldLogoSVG } from '../vendor/field-kit-design/src/marks.ts';
+import { clientLogoSVG, clientMarkSVG, fieldLogoSVG } from '../vendor/field-kit-design/src/marks.ts';
 import { hubBarHTML } from '../vendor/field-kit-design/src/hub-bar.ts';
 import { HUB, href, type Route } from '../lib/route';
 
@@ -17,7 +17,14 @@ export function HubBar() {
   return <div class="hub-wrap" dangerouslySetInnerHTML={{ __html: HUB_BAR }} />;
 }
 
-const CK_LOGO = clientLogoSVG('a', { height: 19, tag: false, ink: '#eef0e9', colors: { paper: '#1e4a3a' }, title: 'Cotter & Key' });
+const CK_LOGO = clientLogoSVG('a', { height: 19, tag: false, ink: '#eef0e9', colors: { paper: '#1e4a3a' } });
+/** On the narrowest phones the bar keeps the mark and its three tabs, without the wordmark. */
+const CK_MARK = clientMarkSVG('a', { size: 26, colors: { paper: '#1e4a3a' } });
+
+/** On phones the client bar has no room for the labels, so they open the page's main content instead. */
+export function LabelsStrip() {
+  return <p class="labels-strip">{LABELS.slice(1).join(' · ')}</p>;
+}
 
 export function ClientBar({ route }: { route: Route }) {
   const tab = (name: Route['name'], label: string) => (
@@ -29,7 +36,8 @@ export function ClientBar({ route }: { route: Route }) {
     <>
     <nav class="ck-bar" aria-label="Cotter & Key engagement">
       <a class="ck-home" href={href('home')} aria-label="Cotter & Key Industrial Supply: project overview">
-        <span class="ck-logo" aria-hidden="true" dangerouslySetInnerHTML={{ __html: CK_LOGO }} />
+        <span class="ck-logo ck-logo-full" aria-hidden="true" dangerouslySetInnerHTML={{ __html: CK_LOGO }} />
+        <span class="ck-logo ck-logo-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: CK_MARK }} />
       </a>
       <div class="ck-tabs">
         {tab('home', 'Overview')}
@@ -41,7 +49,6 @@ export function ClientBar({ route }: { route: Route }) {
         {LABELS.slice(1).join(' · ')}
       </p>
     </nav>
-    <p class="labels-strip">{LABELS.slice(1).join(' · ')}</p>
     </>
   );
 }

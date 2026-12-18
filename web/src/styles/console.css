@@ -689,6 +689,8 @@
 }
 .ev-k {
   font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ev-text {
   font-size: 12.5px;

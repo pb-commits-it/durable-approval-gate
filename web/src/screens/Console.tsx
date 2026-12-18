@@ -556,7 +556,8 @@ function MachineLabels({ v, compact, now }: { v: View; compact?: boolean; now: n
           </span>
         </div>
       )}
-      {[...w, ...a].map((x) => (
+      {/* A compact drawing has room for fewer tags; tokens past these still show, untagged. */}
+      {[...(compact ? w.slice(0, 1) : w), ...(compact ? a.slice(0, 1) : a)].map((x) => (
         <div key={x.id} data-token={x.id} class={`tok tok-${x.state === 'Waiting' ? 'wait' : 'held'}`}>
           <span class="tok-id">{x.id}</span>
           {!compact && <span class="tok-amt">{money(x.cents)}</span>}
@@ -590,10 +591,10 @@ export function Console({ route, store }: { route: Route; store: ConsoleStore })
   useEffect(() => {
     const run = route.query.get('run');
     const intent = route.query.get('intent');
-    if (!run) return;
+    if (run == null) return;
     history.replaceState(null, '', '#/console');
     if (!runById(run)) {
-      store.note(`No example run is called ${run.slice(0, 24)}. Pick a ticket on the overview.`);
+      store.note(run ? `No example run is called ${run.slice(0, 24)}. Pick a ticket on the overview.` : 'The link named no example run. Pick a ticket on the overview.');
       return;
     }
     store.setTicket({ run, intent: intent && /^[A-Za-z0-9_:-]{8,64}$/.test(intent) ? intent : store.newTicketIntent(run).intent });

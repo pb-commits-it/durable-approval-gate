@@ -15,7 +15,7 @@ import type { Fill } from './palette';
 
 const BELT_Y = 1.0;
 /** Tokens drawn per lane: the belt has room for this many between the chute and the gate, and the gate and the press. */
-export const LANE = { waiting: 3, approved: 4 };
+export const LANE = { waiting: 2, approved: 3 };
 
 const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 const ease = (t: number) => {

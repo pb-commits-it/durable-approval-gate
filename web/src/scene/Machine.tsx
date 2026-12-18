@@ -197,6 +197,7 @@ export function Machine(p: MachineProps) {
   const last = useRef<{ f: Frame; a: Anchors; vm: ViewModel } | null>(null);
   const renderer = useRef<GLRenderer | null>(null);
   const visible = useRef(true);
+  const resized = useRef(false);
   const tags = useRef<TagSizes>({ sizes: new WeakMap(), ro: null, keep: [] });
 
   const paint = (useGl: boolean) => {
@@ -229,7 +230,7 @@ export function Machine(p: MachineProps) {
         const b = k.getBoundingClientRect();
         return b.width > 0 && b.height > 0 ? [[b.left - r.left, b.top - r.top, b.right - r.left, b.bottom - r.top] as Box] : [];
       });
-      if (w > 0 && h > 0) setSize((s) => (s && s[0] === w && s[1] === h ? s : [w, h]));
+      if (w > 0 && h > 0) setSize((s) => (s && s[0] === w && s[1] === h ? s : ((resized.current = true), [w, h])));
       const l = last.current;
       if (l) placeOverlay(overlay.current, l.f, l.a, l.vm, tags.current, props.current.avoid);
     };
@@ -304,7 +305,11 @@ export function Machine(p: MachineProps) {
       setGlOn(true);
       props.current.onGl?.(true);
       const loop = () => {
-        if (visible.current && !document.hidden) paint(true);
+        // Offscreen the drawing doesn't repaint, except once after a resize so its labels match its new size.
+        if ((visible.current && !document.hidden) || resized.current) {
+          resized.current = false;
+          paint(true);
+        }
         raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);

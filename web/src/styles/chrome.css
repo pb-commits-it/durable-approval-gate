@@ -179,3 +179,18 @@
     display: flex;
   }
 }
+
+.ck-logo-mark {
+  display: none;
+}
+@media (max-width: 379px) {
+  .ck-logo-full {
+    display: none;
+  }
+  .ck-logo-mark {
+    display: inline-flex;
+  }
+  .ck-tab {
+    padding: 0 7px;
+  }
+}

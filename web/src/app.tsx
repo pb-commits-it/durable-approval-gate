@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { useRoute, type RouteName } from './lib/route';
-import { ClientBar, HubBar, HubFooter } from './ui/Chrome';
+import { ClientBar, HubBar, HubFooter, LabelsStrip } from './ui/Chrome';
 import { Engagement } from './screens/Engagement';
 import { Console } from './screens/Console';
 import { Proof } from './screens/Proof';
@@ -45,6 +45,7 @@ export function App({ store }: { store: ConsoleStore }) {
       <HubBar />
       <ClientBar route={route} />
       <main id="main" tabIndex={-1} class={`main main-${route.name}`}>
+        <LabelsStrip />
         {route.name === 'home' ? <Engagement /> : route.name === 'console' ? <Console route={route} store={store} /> : <Proof />}
       </main>
       <HubFooter />
