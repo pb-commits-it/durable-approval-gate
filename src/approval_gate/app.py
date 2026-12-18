@@ -354,6 +354,8 @@ def create_app(
             raise ApiError(409, "digest_mismatch", str(exc)) from exc
         except ledger.StaleGeneration as exc:
             raise ApiError(409, "stale_generation", str(exc)) from exc
+        except ledger.ConflictingDecision as exc:
+            raise ApiError(409, "conflicting_decision", str(exc)) from exc
         except (ledger.GenerationClosed, ledger.DeadlinePassed) as exc:
             raise ApiError(410, exc.code, str(exc)) from exc
         a = decision.action
@@ -367,8 +369,8 @@ def create_app(
             if decision.outcome == "approved":
                 coordinator.wake(sandbox)
             return JSONResponse(out, status_code=200, headers=NO_STORE)
-        error = "rejected" if a.reason else "conflicting_decision"
-        return JSONResponse({**out, "error": error, "reason": a.reason}, status_code=409, headers=NO_STORE)
+        # The recorded decision is a refusal at approval time: the line couldn't be reserved.
+        return JSONResponse({**out, "error": "rejected", "reason": a.reason}, status_code=409, headers=NO_STORE)
 
     @app.post(f"{API}/actions/{{action_id}}/reject")
     async def reject(action_id: str, body: RejectBody, _: Origin, sandbox: Current) -> JSONResponse:
@@ -383,7 +385,7 @@ def create_app(
             raise ApiError(409, "conflicting_decision", str(exc)) from exc
         except ledger.StaleGeneration as exc:
             raise ApiError(409, "stale_generation", str(exc)) from exc
-        except ledger.GenerationClosed as exc:
+        except (ledger.GenerationClosed, ledger.DeadlinePassed) as exc:
             raise ApiError(410, exc.code, str(exc)) from exc
         out = {
             "sandbox_id": sandbox.sandbox_id,
