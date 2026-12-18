@@ -92,6 +92,13 @@ export function story(v: View): { tone: Tone; head: string; sub: string } {
         : `The service retries the drain on its next tick. ${held.length} approved ${plural(held.length, 'credit stays', 'credits stay')} held.`,
     };
   }
+  if (v.closing && v.controlsOff && held.length) {
+    return {
+      tone: 'close',
+      head: `Resetting: generation ${m.generation} is closing and can't finish on this system.`,
+      sub: `Its ${held.length} approved ${plural(held.length, 'credit needs', 'credits need')} a worker to finish, and worker controls need Linux (pidfd); this run is on another system. Requests that were waiting have expired. The approved ${plural(held.length, 'credit is', 'credits are')} kept, and the generation stays closing.`,
+    };
+  }
   if (v.closing) {
     return {
       tone: 'close',
@@ -135,7 +142,7 @@ export function story(v: View): { tone: Tone; head: string; sub: string } {
         : exited?.exitSignal == null
           ? `${who} exited (${exited?.why}).`
           : held.every((a) => approvedBeforeExit(a, exited))
-            ? `${who} was killed after ${one ? 'that approval' : 'those approvals'}.`
+            ? `${who} was killed after ${one ? 'that approval' : 'those approvals'}; the posting was interrupted.`
             : `${who} was killed.`;
       return { tone: 'dead', head, sub: `${kill} ${one ? 'The approval is' : 'The approvals are'} saved; the ledger hasn't moved since ${last}.` };
     }
@@ -157,3 +164,18 @@ export function story(v: View): { tone: Tone; head: string; sub: string } {
   return { tone: 'live', head: 'Worker running and idle.', sub: 'Everything approved has posted.' };
 }
 
+
+/**
+ * What may leave the screen behind or wrong, said in the banner so no tab and no viewport hides it: events that broke
+ * the fold's order (the screen then stays at the last good sequence number) and an event stream that isn't open.
+ */
+export function alerts(v: View): string[] {
+  const out: string[] = [];
+  const m = v.m;
+  if (m.problems.length) {
+    out.push(`The event log can't be read in order (${m.problems[0]}), so the screen stays at event #${m.seq}. Reload the page to read it again.`);
+  }
+  if (!v.seedMode && v.s.stream === 'reconnecting') out.push('The event stream dropped. Reconnecting; until it is back, the screen may be behind the service.');
+  if (!v.seedMode && v.s.stream === 'refused') out.push('The event stream was refused. Retrying; until it opens, the screen may be behind the service.');
+  return out;
+}

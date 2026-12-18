@@ -7,6 +7,7 @@ import { X } from '../scene/build';
 import { ATTRACT_BEATS, THRESHOLD_CENTS } from '../lib/illustration';
 import { deriveView } from '../scene/view';
 import { newRequestId } from '../lib/api';
+import { armTicket } from '../lib/ticketLink';
 import { attractAt, attractSettled, beatAt, LOOP_MS, STILL_BEAT } from '../lib/attract';
 import { useReducedMotion, useSim } from '../lib/motion';
 import { matchRun, RUNS, type ExampleRun } from '../lib/runs';
@@ -379,10 +380,12 @@ function Ticket() {
                 class="btn btn-green"
                 href={href('console', { run: run.id })}
                 onClick={(e) => {
-                  // One request id per click: the console sends it with the proposal, so a retry or a reload of the
-                  // same link is saved once.
+                  // One request id per click, and this click arms the ticket to go by itself once the console has a
+                  // sandbox; a retry of the same click is saved once.
                   e.preventDefault();
-                  location.hash = href('console', { run: run.id, intent: newRequestId('ticket') });
+                  const intent = newRequestId('ticket');
+                  armTicket(run.id, intent);
+                  location.hash = href('console', { run: run.id, intent });
                 }}
               >
                 Take it to the gate

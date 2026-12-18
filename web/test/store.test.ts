@@ -5,7 +5,7 @@ import { Api } from '../src/lib/api';
 import type { ApiEvent } from '../src/lib/model';
 import { ConsoleStore, plan } from '../src/lib/store';
 import { parseSeed } from '../src/lib/seed';
-import { story, view } from '../src/lib/story';
+import { alerts, story, view } from '../src/lib/story';
 
 const BASE = '/support/durable-approval-gate/';
 const seed = parseSeed(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../public/seed/v1/initial.json'), 'utf8')));
@@ -123,6 +123,22 @@ describe('the console store', () => {
     expect(store.s.ticket).toBeNull();
   });
 
+  test("Start the demo sends a ticket only when the overview's click armed it", async () => {
+    const proposed = (calls: { method: string; url: string }[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('api/v1/actions')).length;
+    const routes = base();
+    routes['POST api/v1/actions'] = () => [201, { generation: 1, action: { action_id: 'A-1044', operation: 'credit', amount_cents: 138000, run_id: 'R-12', state: 'Waiting' } }];
+    const a = make(routes);
+    a.store.setTicket({ run: 'R-12', intent: 'ticket-from-a-link', armed: false });
+    await a.store.start();
+    expect(proposed(a.calls)).toBe(0);
+    expect(a.store.s.ticket?.run).toBe('R-12');
+    const b = make(routes);
+    b.store.setTicket({ run: 'R-12', intent: 'ticket-click-0001', armed: true });
+    await b.store.start();
+    expect(proposed(b.calls)).toBe(1);
+    expect(b.store.s.ticket).toBeNull();
+  });
+
   test('a demo lease above the watermark solves the proof of work and retries with X-Field-Proof', async () => {
     let n = 0;
     const routes = base();
@@ -177,6 +193,39 @@ describe('the story', () => {
     await store.start();
     await until(() => store.s.model.seq === 30);
     expect(story(view(store.s)).head).toBe('A-1042 posted once: ledger entry #0006.');
+  });
+});
+
+describe('the banner', () => {
+  const unavailable = () => {
+    const routes = base();
+    routes['GET api/v1/worker'] = () => [200, { lease: null, worker: null, last_exit: null, controls: { available: false, reason: 'pidfd_unavailable', detail: 'worker kill and restart need Linux pidfd; this run is on another system' } }];
+    return routes;
+  };
+
+  test('says when the event log broke its order and when the stream is down, whatever tab is open', async () => {
+    const { store } = make(base(), walk.events.slice(0, 19));
+    await store.start();
+    await until(() => store.s.model.seq === 19);
+    expect(alerts(view(store.s))).toEqual([]);
+    store.s.model.problems.push('event #21 arrived after #19');
+    store.s.stream = 'reconnecting';
+    expect(alerts(view(store.s))).toEqual([
+      "The event log can't be read in order (event #21 arrived after #19), so the screen stays at event #19. Reload the page to read it again.",
+      'The event stream dropped. Reconnecting; until it is back, the screen may be behind the service.',
+    ]);
+  });
+
+  test("says why a reset can't finish where no worker can run, instead of only 'resetting'", async () => {
+    const routes = unavailable();
+    routes['POST api/v1/sandbox/reset'] = () => [202, { ...SANDBOX, status: 'closing', closure_id: 'cl-1' }];
+    const { store } = make(routes);
+    await store.start();
+    await until(() => store.s.model.seq === 19);
+    await store.reset();
+    const st = story(view(store.s));
+    expect(st.head).toBe("Resetting: generation 1 is closing and can't finish on this system.");
+    expect(st.sub).toMatch(/^Its 6 approved credits need a worker to finish, and worker controls need Linux \(pidfd\)/);
   });
 });
 

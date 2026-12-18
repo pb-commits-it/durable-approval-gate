@@ -3,10 +3,11 @@ import { Machine } from '../scene/Machine';
 import { animating, beltActions, deriveConsoleView, settling } from '../scene/consoleView';
 import type { ViewModel } from '../scene/build';
 import { lastSettlement, total, type Action, type LogRow, type Model } from '../lib/model';
-import { approvedBeforeExit, story, view, type View } from '../lib/story';
+import { alerts, approvedBeforeExit, story, view, type View } from '../lib/story';
 import type { ConsoleState, ConsoleStore } from '../lib/store';
 import { clock, money, opLabel, pad4, span } from '../lib/format';
 import { runById } from '../lib/runs';
+import { readTicketLink } from '../lib/ticketLink';
 import { lineDescription, type SeedProposal, type SeedView } from '../lib/seed';
 import type { Route } from '../lib/route';
 import { Scramble } from '../ui/Scramble';
@@ -131,7 +132,7 @@ function TagCard({ a, v, store }: { a: Action; v: View; store: ConsoleStore }) {
             {v.controlsOff
               ? 'Approval saved. No worker runs on this system.'
               : approvedBeforeExit(a, v.exited)
-                ? 'Approved before the kill. Saved; waiting for a worker.'
+                ? 'Posting interrupted by the kill. The approval is saved; waiting for a worker.'
                 : 'Approval saved; waiting for a worker.'}
           </p>
         )}
@@ -508,7 +509,7 @@ function TicketCard({ v, store }: { v: View; store: ConsoleStore }) {
       </p>
       <p class="ticket-pending-p">
         {opLabel(run.op)} {money(run.cents)} to <span class="mono">{run.account}</span> · line {run.line}.{' '}
-        {v.seedMode ? 'Start the demo to send it to the gate.' : 'Only its run ID is sent; the service looks up the rest.'}
+        {v.seedMode ? (t.armed ? 'Start the demo and it goes to the gate.' : 'Start the demo, then send it to the gate.') : 'Only its run ID is sent; the service looks up the rest.'}
       </p>
       {!v.seedMode && (
         <button type="button" class="btn btn-green btn-sm" aria-disabled={v.s.busy === 'propose'} onClick={() => v.s.busy !== 'propose' && void store.sendTicket()}>
@@ -586,20 +587,18 @@ export function Console({ route, store }: { route: Route; store: ConsoleStore })
   const [, tick] = useState(0);
   const local = useMemo(isLocalRun, []);
 
-  // A ticket from the overview arrives as ?run=R-12&intent=<request id>. The id is the click's: reloading this link
-  // sends the same id, and the service answers with the action it already holds.
+  // A ticket arrives as ?run=R-12&intent=<request id>. A link only puts it on the console; it goes by itself only when
+  // the overview's "Take it to the gate" click armed it (lib/ticketLink.ts). Every new address is read once, so the
+  // same link opened again is read again.
   useEffect(() => {
-    const run = route.query.get('run');
-    const intent = route.query.get('intent');
-    if (route.name !== 'console' || run == null) return;
+    if (route.name !== 'console' || !route.query.has('run')) return;
     history.replaceState(null, '', '#/console');
-    if (!runById(run)) {
-      store.note(run ? `No example run is called ${run.slice(0, 24)}. Pick a ticket on the overview.` : 'The link named no example run. Pick a ticket on the overview.');
-      return;
-    }
-    store.setTicket({ run, intent: intent && /^[A-Za-z0-9_:-]{8,64}$/.test(intent) ? intent : store.newTicketIntent(run).intent });
-    if (store.s.phase === 'live') void store.sendTicket();
-  }, [route.query.get('run')]);
+    const { ticket, note } = readTicketLink(route.query);
+    if (note) store.note(note);
+    if (!ticket) return;
+    store.setTicket(ticket);
+    if (ticket.armed && store.s.phase === 'live') void store.sendTicket();
+  }, [route]);
 
   // Re-render once the drawing's transitions have finished, so their tags leave with them.
   useEffect(() => {
@@ -685,6 +684,11 @@ export function Console({ route, store }: { route: Route; store: ConsoleStore })
             {st.head}
           </h1>
           <p class="story-sub">{st.sub}</p>
+          {alerts(v).map((t) => (
+            <p key={t} class="story-alert" role="status">
+              {t}
+            </p>
+          ))}
           {s.notice && s.phase !== 'ended' && <p class={`story-note note-${s.notice.tone}`}>{s.notice.text}</p>}
         </div>
         <div class="story-side">

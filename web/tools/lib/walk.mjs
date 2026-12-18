@@ -131,8 +131,11 @@ export async function walk(page, base, onState, { reduced = false } = {}) {
     await onState('console-controls-unavailable');
   }
 
-  const before = await seqOf(page);
+  // A link only puts the ticket on the console; the visitor sends it.
   await go(`#/console?run=R-12&intent=ticket-walk-${Date.now().toString(36)}`);
+  await page.waitForSelector('.ticket-pending');
+  await onState('console-ticket-staged');
+  const before = await press(page, 'Send it to the gate');
   await afterEvents(page, before);
   await onState('console-ticket');
 

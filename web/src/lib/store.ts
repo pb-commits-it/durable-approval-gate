@@ -34,6 +34,8 @@ export interface PendingTicket {
   run: string;
   /** One request id per click intent; a retry of the same intent reuses it. */
   intent: string;
+  /** True only when the overview's "Take it to the gate" click sent it here: then it goes without another click. */
+  armed: boolean;
 }
 
 export interface ConsoleState {
@@ -150,7 +152,8 @@ export class ConsoleStore {
     } finally {
       this.set({ busy: null });
     }
-    if (this.s.ticket && this.s.phase === 'live') await this.sendTicket();
+    // Only a ticket the visitor's click armed goes by itself; any other waits for "Send it to the gate".
+    if (this.s.ticket?.armed && this.s.phase === 'live') await this.sendTicket();
   }
 
   private async enterLive(sandbox: SandboxView) {
@@ -194,7 +197,10 @@ export class ConsoleStore {
     this.set({ digests });
   }
 
-  /** While a reset is closing the generation, re-read the sandbox once a second until it opens again or stops. */
+  /**
+   * While a reset is closing the generation, re-read the sandbox until it opens again or stops: once a second, or every
+   * ten seconds where no worker can finish the closure (the banner says why it can't).
+   */
   private watchClosing() {
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null;
@@ -206,7 +212,7 @@ export class ConsoleStore {
       await this.refreshSandbox();
       await this.refreshWorker();
       this.watchClosing();
-    }, 1000);
+    }, sb.status === 'closing' && this.s.worker?.controls.available === false ? 10_000 : 1000);
   }
 
   // ---- the event stream ------------------------------------------------------------------------------------------
@@ -420,7 +426,7 @@ export class ConsoleStore {
   }
 
   newTicketIntent(run: string): PendingTicket {
-    return { run, intent: newRequestId('ticket') };
+    return { run, intent: newRequestId('ticket'), armed: false };
   }
 }
 

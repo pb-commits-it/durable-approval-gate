@@ -51,8 +51,12 @@ async function watch(page, tr, label, phone, ms = 2000) {
 
 const noticeId = (page) => page.evaluate(() => /^(?:Already sent: )?(A-\d+) from your ticket/.exec(document.querySelector('.story-note')?.textContent ?? '')?.[1] ?? null);
 
+/** A ticket link puts the ticket on the console; the visitor then presses "Send it to the gate". */
 async function ticket(page, run) {
   await page.evaluate((run) => (location.hash = `#/console?run=${run}&intent=ticket-consistency-${run}-${Date.now().toString(36)}`), run);
+  await page.waitForSelector('.ticket-pending');
+  await page.evaluate(() => document.getElementById('tab-gate')?.click());
+  if (!(await clickText(page, 'Send it to the gate'))) throw new Error(`no Send it to the gate for ${run}`);
   for (let i = 0; i < 40; i++) {
     const id = await noticeId(page);
     if (id) return id;

@@ -104,13 +104,16 @@ try {
     await ctx.close();
   }
 
-  // The console's link parameters, before and after the demo starts.
+  // The console's link parameters, with a sandbox already open. A link may only put a ticket on the console: nothing is
+  // sent until the visitor presses "Send it to the gate", whatever the link says.
   const LINKS = [
     ['unknown example', '?run=R-99', false],
     ['empty value', '?run=', false],
     ['markup', `?run=${encodeURIComponent('<img src=x onerror=window.__z=1>')}`, false],
     ['very long', `?run=${'R'.repeat(5000)}`, false],
     ['repeated, first wins', '?run=R-15&run=R-13', true],
+    ['a link with a well-formed request id, not from a click', '?run=R-13&intent=ticket-0123456789abcdef01', true],
+    ['the same link opened again', '?run=R-13&intent=ticket-0123456789abcdef01', true],
     ['hostile intent replaced by a fresh one', `?run=R-13&intent=${encodeURIComponent('"};alert(1)//')}`, true],
     ['intent too short replaced', '?run=R-14&intent=abc', true],
     ['unknown screen', null, false],
@@ -128,15 +131,24 @@ try {
   const requests = [];
   page.on('request', (r) => requests.push({ method: r.method(), url: r.url().replace(/^https?:\/\/[^/]+/, ''), body: r.postData() ?? null }));
   for (const [name, q, sends] of LINKS) {
+    // `sends`: whether the link puts a ticket on the console, to be sent by one click.
     requests.splice(0);
     const before = errors.length;
     await page.evaluate((hash) => (location.hash = hash), q == null ? '#/nowhere?run=R-12' : `#/console${q}`);
     await wait(1200);
     const r = await page.evaluate(() => ({ hash: location.hash, main: !!document.querySelector('main'), z: !!window.__z, notice: document.querySelector('.story-note')?.textContent ?? '' }));
     const P = errors.slice(before);
+    const unasked = requests.filter((x) => x.method === 'POST');
+    if (unasked.length) P.push(`sent without a click: ${unasked.map((x) => `${x.url} ${x.body}`).join(', ')}`);
+    const staged = await page.evaluate(() => !!document.querySelector('.ticket-pending'));
+    if (staged !== sends) P.push(staged ? 'a ticket was put on the console' : 'the ticket was not put on the console');
+    if (staged) {
+      requests.splice(0);
+      if (!(await clickText(page, 'Send it to the gate'))) P.push('no Send it to the gate button');
+      await page.waitForFunction(() => !document.querySelector('.ticket-pending'), { timeout: 8000 }).catch(() => P.push('the ticket stayed after sending'));
+    }
     const posts = requests.filter((x) => x.method === 'POST');
-    if (sends && posts.length !== 1) P.push(`${posts.length} proposals sent`);
-    if (!sends && posts.length) P.push(`sent ${posts.map((x) => `${x.url} ${x.body}`).join(', ')}`);
+    if (staged && posts.length !== 1) P.push(`${posts.length} proposals sent for one click`);
     for (const p of posts) if (!/^\{"client_request_id":"(ticket-[0-9a-f]{18})","run_id":"R-1[2-6]","step":1\}$/.test(p.body ?? '')) P.push(`sent ${p.body}`);
     if (name === 'repeated, first wins' && posts[0] && !posts[0].body.includes('"run_id":"R-15"')) P.push(`sent ${posts[0].body}`);
     if (r.z) P.push('markup from the link ran');
