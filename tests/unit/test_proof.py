@@ -11,6 +11,8 @@ from tools import proof
 
 ROOT = Path(__file__).resolve().parents[2]
 
+CI_URL = "https://github.com/example/durable-approval-gate/actions/runs/1"
+
 
 def receipt(case: str = "K1", outcome: str = "pass", ci: bool = True, **extra: Any) -> dict[str, Any]:
     r: dict[str, Any] = {
@@ -27,7 +29,7 @@ def receipt(case: str = "K1", outcome: str = "pass", ci: bool = True, **extra: A
             "runtime": {"python": "3.12.12", "sqlite_version": "3.50.4"},
             "kernel": "6.8.0",
             "filesystem": "ext4",
-            "ci": {"url": "https://ci.example/runs/1"} if ci else {"url": None, "reason": "not a CI run"},
+            "ci": {"url": CI_URL} if ci else {"url": None, "reason": "not a CI run"},
         },
         "acknowledged": ["A-1035"],
         "invariant_violations": [] if outcome == "pass" else ["balance differs from its ledger sum: ACCT-1"],
@@ -60,7 +62,8 @@ def test_failed_runs_are_kept_and_counted(tmp_path: Path) -> None:
     s = proof.summarize(*proof.load(d))
     k1 = next(c for c in s["cases"] if c["case"] == "K1")
     assert (k1["runs"], k1["passed"], k1["failed"], k1["status"]) == (2, 1, 1, "failing")
-    assert k1["failures"][0]["invariant_violations"] == ["balance differs from its ledger sum: ACCT-1"]
+    assert k1["failures"][0]["invariant_violations"] == 1  # a count, as the proof screen reads it
+    assert k1["failures"][0]["violations"] == ["balance differs from its ledger sum: ACCT-1"]
     assert s["totals"] == {"runs": 3, "passed": 2, "failed": 1, "acknowledged_approvals": 3, "invariant_violations": 1}
     assert s["status"] == "from CI receipts"
 
@@ -83,6 +86,14 @@ def test_receipts_not_from_ci_never_count(tmp_path: Path) -> None:
         receipt("K1", error="Traceback"),
         receipt("K1", outcome="skipped"),
         receipt("K1", schema="other.v1"),
+        {**receipt("K1"), "case": []},
+        receipt("K1", acknowledged="A-1035"),
+        receipt("K1", "fail", invariant_violations="x"),
+        receipt("K1", finished_at=5),
+        receipt("K1", environment={"runtime": {}, "kernel": ["6.8"], "filesystem": "ext4", "ci": {"url": None}}),
+        receipt("K1", environment={"runtime": {}, "filesystem": "ext4", "ci": {"url": "javascript:alert(1)"}}),
+        receipt("K1", environment={"runtime": {}, "filesystem": "ext4", "ci": {"url": "/actions/runs/1"}}),
+        receipt("K1", "fail", error=None, invariant_violations=[]),
     ],
 )
 def test_an_invalid_receipt_fails_the_build(tmp_path: Path, bad: Any) -> None:
@@ -104,3 +115,19 @@ def test_every_matrix_case_is_on_the_proof_page() -> None:
             for case in cases:
                 found[case] = kw["expected"]
     assert found == {case: expected for case, (_, expected) in proof.CASES.items()}
+
+
+def test_a_copied_receipt_counts_for_nothing(tmp_path: Path) -> None:
+    d = write(tmp_path, [receipt("K1"), receipt("K1"), receipt("N1")])
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    s = json.loads(out.read_text())
+    assert s["receipts"]["invalid"] == 2 and s["totals"]["runs"] == 1  # both copies out; N1 still counts
+
+
+def test_a_ci_receipt_not_on_ext4_is_not_from_ci(tmp_path: Path) -> None:
+    r = receipt("K1")
+    r["environment"]["filesystem"] = "tmpfs"
+    s = proof.summarize(*proof.load(write(tmp_path, [r])))
+    assert s["status"] == "to be measured" and s["totals"]["runs"] == 0
+    assert s["not_ci"][0]["reason"] == "filesystem 'tmpfs', not ext4"

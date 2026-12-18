@@ -1,9 +1,10 @@
 """Recompute the proof page's numbers from ``approval-gate.killtest.v1`` receipts, keeping failed runs (D10).
 
-Only receipts from a CI run (``environment.ci.url`` set) count toward the page's numbers; others are listed apart,
-labelled "not from CI". A receipt that doesn't hold together (missing fields, an unknown case, a pass that
-records invariant violations) is invalid: the tool lists it and exits 1, so a broken or edited receipt can never
-quietly change a number. With no CI receipts the page's status is "to be measured".
+Only receipts from a GitHub Actions run on ext4 count toward the page's numbers; others are listed apart, labelled
+"not from CI" with the reason. A receipt that doesn't hold together (a missing or wrongly typed field, an unknown
+case, a pass that records invariant violations, a failure with no reason, a CI link that isn't a GitHub Actions run,
+a run id that another file also claims) is invalid: the tool lists it and exits 1, so a broken, edited or copied
+receipt can never quietly change a number. With no CI receipts the page's status is "to be measured".
 
 Usage: ``python -m tools.proof <receipts directory> <output summary.json>``
 """
@@ -11,6 +12,7 @@ Usage: ``python -m tools.proof <receipts directory> <output summary.json>``
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -41,6 +43,7 @@ CASES: dict[str, tuple[str, str]] = {
     "L4": ("One wedged sandbox while another completes", "settled"),
     "L5": ("Long reader, then a completed post-drain TRUNCATE", "settled"),
 }
+CI_RUN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+$")
 REQUIRED = (
     "schema",
     "case",
@@ -56,12 +59,45 @@ REQUIRED = (
 )
 
 
+def _strings(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _optional_str(value: Any) -> bool:
+    return value is None or isinstance(value, str)
+
+
 def problems_with(r: Any) -> list[str]:
     if not isinstance(r, dict):
         return ["not a JSON object"]
     out = [f"missing {k}" for k in REQUIRED if k not in r]
     if out:
         return out
+    for key in ("schema", "case", "run_id", "started_at", "finished_at", "expected", "outcome"):
+        if not isinstance(r[key], str) or not r[key]:
+            out.append(f"{key} is not a non-empty string")
+    for key in ("acknowledged", "invariant_violations"):
+        if not _strings(r[key]):
+            out.append(f"{key} is not a list of strings")
+    if not isinstance(r["observations"], list):
+        out.append("observations is not a list")
+    if not _optional_str(r.get("error")):
+        out.append("error is not a string")
+    env = r["environment"]
+    if not isinstance(env, dict) or not isinstance(env.get("ci"), dict) or not isinstance(env.get("runtime"), dict):
+        out.append("environment without ci and runtime")
+    else:
+        for key in ("kernel", "filesystem"):
+            if not _optional_str(env.get(key)):
+                out.append(f"environment.{key} is not a string")
+        for key in ("sqlite_version", "python"):
+            if not _optional_str(env["runtime"].get(key)):
+                out.append(f"environment.runtime.{key} is not a string")
+        url = env["ci"].get("url")
+        if url is not None and not (isinstance(url, str) and CI_RUN.match(url)):
+            out.append("environment.ci.url is not a GitHub Actions run")
+    if out:
+        return out  # the checks below need the types above
     if r["schema"] != SCHEMA:
         out.append(f"schema {r['schema']!r}")
     if r["case"] not in CASES:
@@ -74,10 +110,19 @@ def problems_with(r: Any) -> list[str]:
         out.append("a pass that records invariant violations")
     if r["outcome"] == "pass" and r.get("error"):
         out.append("a pass that records an error")
-    env = r["environment"]
-    if not isinstance(env, dict) or not isinstance(env.get("ci"), dict) or not isinstance(env.get("runtime"), dict):
-        out.append("environment without ci and runtime")
+    if r["outcome"] == "fail" and not r.get("error") and not r["invariant_violations"]:
+        out.append("a failure with no error and no invariant violation")
     return out
+
+
+def from_ci(r: dict[str, Any]) -> str | None:
+    """None when the receipt counts as a CI run; otherwise why it doesn't."""
+    env = r["environment"]
+    if not env["ci"].get("url"):
+        return str(env["ci"].get("reason") or "not a CI run")
+    if env.get("filesystem") != "ext4":
+        return f"filesystem {env.get('filesystem')!r}, not ext4"
+    return None
 
 
 def load(directory: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
@@ -93,13 +138,18 @@ def load(directory: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         if found:
             bad.append({"file": path.name, "problem": "; ".join(found)})
         else:
-            good.append(r)
-    return good, bad
+            good.append({**r, "_file": path.name})
+    # A run id claimed by two files is a copy: neither counts.
+    claims = Counter(r["run_id"] for r in good)
+    for r in [r for r in good if claims[r["run_id"]] > 1]:
+        bad.append({"file": r["_file"], "problem": f"run_id {r['run_id']!r} is also claimed by another file"})
+    good = [{k: v for k, v in r.items() if k != "_file"} for r in good if claims[r["run_id"]] == 1]
+    return good, sorted(bad, key=lambda b: b["file"])
 
 
 def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> dict[str, Any]:
-    ci = [r for r in receipts if r["environment"]["ci"].get("url")]
-    other = [r for r in receipts if not r["environment"]["ci"].get("url")]
+    ci = [r for r in receipts if from_ci(r) is None]
+    other = [r for r in receipts if from_ci(r) is not None]
     cases = []
     for case, (title, expected) in CASES.items():
         runs = sorted((r for r in ci if r["case"] == case), key=lambda r: r["finished_at"])
@@ -121,7 +171,8 @@ def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> 
                         "finished_at": r["finished_at"],
                         "ci_url": r["environment"]["ci"]["url"],
                         "error": (r.get("error") or "")[:500],
-                        "invariant_violations": r["invariant_violations"],
+                        "invariant_violations": len(r["invariant_violations"]),
+                        "violations": r["invariant_violations"],
                     }
                     for r in failed
                 ],
@@ -157,7 +208,7 @@ def summarize(receipts: list[dict[str, Any]], invalid: list[dict[str, str]]) -> 
                 "case": r["case"],
                 "run_id": r["run_id"],
                 "outcome": r["outcome"],
-                "reason": r["environment"]["ci"].get("reason"),
+                "reason": from_ci(r),
             }
             for r in other
         ],
