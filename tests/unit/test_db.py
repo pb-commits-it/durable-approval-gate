@@ -146,3 +146,10 @@ def test_operational_errors_inside_a_transaction_are_storage_errors(tmp_path: Pa
         conn.execute("CREATE TABLE t (n INTEGER NOT NULL CHECK (n > 0)) STRICT")
     with pytest.raises(sqlite3.IntegrityError), db.write(conn, 500):  # refusals stay what they are
         conn.execute("INSERT INTO t VALUES (0)")
+
+
+def test_a_file_that_is_not_a_database_is_an_operational_error(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.db"
+    bad.write_bytes(b"not a database" * 100)
+    with pytest.raises(db.StorageError, match="cannot use"):
+        db.connect(bad, busy_timeout_ms=500)

@@ -1,6 +1,6 @@
 # D9 · Health through the nginx health socket
 
-Status: accepted with the project architecture (G-ARCH). A change to this decision needs the project owner's approval.
+Status: accepted with the project architecture. Changing this decision means changing the architecture.
 
 ## Decision
 

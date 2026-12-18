@@ -4,7 +4,7 @@ Status: accepted for the build. It applies D5 to development machines and change
 
 ## Context
 
-D5 allows no fallback when pidfd is unavailable. macOS has no `os.pidfd_open`, no `signal.pidfd_send_signal` and no `os.P_PIDFD`. The project is developed on macOS, and its Linux checks run only in GitHub Actions.
+D5 allows no fallback when pidfd is unavailable. macOS has no `os.pidfd_open`, no `signal.pidfd_send_signal` and no `os.P_PIDFD`. Development also happens on systems like that, and the Linux-only checks run in GitHub Actions.
 
 ## Decision
 
