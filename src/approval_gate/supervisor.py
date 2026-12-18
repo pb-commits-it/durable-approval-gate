@@ -220,7 +220,10 @@ class Supervisor:
             run_id = await asyncio.to_thread(self._record_start, ledger_path, instance_id, popen.pid, ticks)
         except BaseException:
             await asyncio.to_thread(self._abort, popen, pidfd)
-            self.containment.remove(instance_id)
+            try:
+                self.containment.remove(instance_id)
+            except OSError as exc:  # never hide the error that stopped the start
+                print(f"cgroup leaf of {instance_id} not removed: {exc}", file=sys.stderr)
             raise
         loop = asyncio.get_running_loop()
         child = Child(
