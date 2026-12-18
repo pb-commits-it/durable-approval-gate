@@ -1,8 +1,8 @@
 {
-  "commit": "4eeec5be4ad61b900dc85122527a1201c052ae81",
+  "commit": "cf75efdffd5eff2535f37c6bb9050ff087dae06e",
   "files": {
     "python/fieldkit/session.py": {
-      "sha256": "e38b717c6b2c46bab0d4b1923e753be729272d98e7c51c88693cc01b99e4e060",
+      "sha256": "3f73de875d5b1fee3875aefe59ce5c70527950e842d14f1ddae64a59f71b88f8",
       "to": "src/approval_gate/_vendor/fieldkit_session.py"
     }
   },

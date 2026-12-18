@@ -1,6 +1,6 @@
 # D10 · The proof runs in CI, never on the server
 
-Status: accepted with the project architecture (G-ARCH). A change to this decision needs the project owner's approval.
+Status: accepted with the project architecture. Changing this decision means changing the architecture.
 
 ## Decision
 

@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from . import config, procinfo
+from . import config, db, procinfo
 from .containment import Containment
 from .ledger import Ledger, utc_now
 from .procinfo import PidfdUnavailable
@@ -128,8 +128,17 @@ OnExit = Callable[[Child, WorkerExit], Awaitable[None]]
 
 def launch(argv: Sequence[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
     """Exec a fresh worker: stdin is the handshake pipe, stdout is discarded, stderr is the service's journal,
-    and every other descriptor is closed (``close_fds=True``), so no SQLite or listener descriptor is inherited."""
-    return subprocess.Popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, close_fds=True, env=env)
+    and every other descriptor is closed (``close_fds=True``), so no SQLite or listener descriptor is inherited.
+
+    The worker starts its own session, so a terminal's Ctrl-C never reaches it: only the supervisor signals it."""
+    return subprocess.Popen(
+        list(argv),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        close_fds=True,
+        env=env,
+        start_new_session=True,
+    )
 
 
 class Supervisor:
@@ -152,12 +161,18 @@ class Supervisor:
         self.containment = containment or Containment(None, "not configured")
         self.registry: dict[tuple[str, int, Kind], Child] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        self._spawning: set[tuple[str, int, Kind]] = set()
+        self._stopping = False
 
     # ---- queries ----------------------------------------------------------------------------------------------
 
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Child | None:
         child = self.registry.get((sandbox_id, generation, kind))
         return None if child is None or child.reaped else child
+
+    def starting(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> bool:
+        """True while a spawn for this key is between its slot and its registration."""
+        return (sandbox_id, generation, kind) in self._spawning
 
     def children(self) -> list[Child]:
         return list(self.registry.values())
@@ -166,16 +181,24 @@ class Supervisor:
 
     async def spawn(self, sandbox_id: str, generation: int, kind: Kind, ledger_path: Path) -> Child:
         procinfo.require_pidfd()
+        if self._stopping:
+            raise SupervisorError("the supervisor is stopping")
         key = (sandbox_id, generation, kind)
-        if key in self.registry:
-            raise SupervisorError(f"a {kind} worker already runs for {sandbox_id} generation {generation}")
-        self.slots.acquire(kind)
+        if key in self.registry or key in self._spawning:
+            raise SupervisorError(
+                f"a {kind} worker already runs or is starting for {sandbox_id} generation {generation}"
+            )
+        self._spawning.add(key)  # reserved before any await, so a concurrent spawn of the same key is refused
         try:
-            return await self._spawn(sandbox_id, generation, kind, ledger_path)
-        except BaseException:
-            if key not in self.registry:
-                self.slots.release(kind)
-            raise
+            self.slots.acquire(kind)
+            try:
+                return await self._spawn(sandbox_id, generation, kind, ledger_path)
+            except BaseException:
+                if key not in self.registry:
+                    self.slots.release(kind)
+                raise
+        finally:
+            self._spawning.discard(key)
 
     async def _spawn(self, sandbox_id: str, generation: int, kind: Kind, ledger_path: Path) -> Child:
         instance_id = f"{'w' if kind == 'demo' else 'd'}-{secrets.token_hex(4)}"
@@ -287,15 +310,25 @@ class Supervisor:
         )
         try:
             await asyncio.to_thread(self._record_exit, child, exit_)
-            self.containment.remove(child.instance_id)
+        except db.StorageError as exc:  # the exit was still observed and reaped; only its record failed
+            print(f"exit of {child.instance_id} not recorded: {exc}", file=sys.stderr)
         finally:
-            # The slot is released only after the reap above and the exit's record.
-            self.registry.pop((child.sandbox_id, child.generation, child.kind), None)
+            try:
+                self.containment.remove(child.instance_id)  # the reaped worker's cgroup leaf
+            except OSError as exc:
+                print(f"cgroup leaf of {child.instance_id} not removed: {exc}", file=sys.stderr)
+            # The slot is released only after the reap above and the attempt to record the exit.
+            key = (child.sandbox_id, child.generation, child.kind)
+            if self.registry.get(key) is child:
+                del self.registry[key]
             self.slots.release(child.kind)
             if not child.exited.done():
                 child.exited.set_result(exit_)
-        if self.on_exit is not None:
-            await self.on_exit(child, exit_)
+        if self.on_exit is not None and not self._stopping:
+            try:
+                await self.on_exit(child, exit_)
+            except Exception as exc:
+                print(f"exit callback for {child.instance_id} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     @staticmethod
     def _record_exit(child: Child, exit_: WorkerExit) -> None:
@@ -335,7 +368,11 @@ class Supervisor:
             raise ExitNotObserved(f"exit of {child.instance_id} not observed within {timeout:.1f} s") from exc
 
     async def shutdown(self) -> None:
-        """Kill and reap every child (coordinator stop). Each exit is still observed through its pidfd."""
+        """Kill and reap every child (coordinator stop). Each exit is still observed through its pidfd.
+
+        While stopping, nothing new is spawned and exit callbacks don't run (they could start new workers).
+        """
+        self._stopping = True
         for child in list(self.registry.values()):
             if not child.exited.done():
                 child.why = "coordinator stopping"
@@ -343,3 +380,4 @@ class Supervisor:
         timeout = max(self.exit_timeout_ms, config.EXIT_OBSERVE_TIMEOUT.value)
         for child in list(self.registry.values()):
             await self.wait_exit(child, timeout)
+        await asyncio.gather(*list(self._tasks), return_exceptions=True)

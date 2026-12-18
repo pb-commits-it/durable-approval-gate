@@ -44,6 +44,9 @@ class InProcessSupervisor:
         self.failing: set[str] = set()  # sandboxes whose drain workers exit 75
         self.spawned: list[FakeChild] = []
 
+    def starting(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> bool:
+        return False
+
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Any:
         return self.registry.get((sandbox_id, generation, kind))
 
