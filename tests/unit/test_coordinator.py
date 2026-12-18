@@ -246,7 +246,8 @@ async def test_reconcile_finishes_an_interrupted_creation(tmp_path: Path) -> Non
     with c._write() as w:
         w.execute("INSERT INTO sandbox VALUES ('sbx-half', 'h2', 1, 'open', ?, 'x')", (s.visitor_deadline,))
         w.execute(
-            "INSERT INTO generation (sandbox_id, generation, file_state, created_at) VALUES ('sbx-half', 1, 'creating', 'x')"
+            "INSERT INTO generation (sandbox_id, generation, file_state, created_at)"
+            " VALUES ('sbx-half', 1, 'creating', 'x')"
         )
         w.execute("INSERT INTO breaker (sandbox_id) VALUES ('sbx-half')")
     c.close()
