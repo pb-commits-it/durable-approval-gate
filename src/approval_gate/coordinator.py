@@ -427,6 +427,11 @@ class Coordinator:
                 self._recover_open(sandbox_id, generation, path)
             )
 
+    def _recover_if_open(self, sandbox_id: str, generation: int) -> None:
+        after = self.sandbox(sandbox_id)
+        if after is not None and after.status == "open":
+            self._start_recovery(sandbox_id, generation)
+
     async def wait_closure(self, sandbox_id: str) -> None:
         for tasks in (self.recoveries, self.closures):
             task = tasks.get(sandbox_id)
@@ -698,71 +703,81 @@ class Coordinator:
         proof of work and says whether it was valid (else ProofRequired). Nothing else calls it, so a repeat of a
         queued request, or a lease granted below the watermark, spends no proof.
         A repeat of a queued request returns that lease: nothing new, so no proof and no budget.
+        An expired lease the tick hasn't ended yet is ended here; if this request then starts no worker (refused or
+        queued), the approvals held in that lease's crash demo settle in a recovery slot, as the tick settles them.
         """
         g = await self.admit_mutation(sandbox, now=now)
-        async with self._lease_lock:
-            # Everything about this sandbox's lease is read under the lock: a double click can't start two.
-            now = now or utc_now()
-            current = self.lease(sandbox.sandbox_id)
-            if current is not None and current.state == "queued":
-                return current, None
-            if current is not None and current.state == "active":
-                if current.deadline > now:
-                    raise LeaseRefused("lease_already_active")
-                # Expired but not yet ended by the tick: its worker goes before a new lease starts one.
-                if self.supervisor.live(sandbox.sandbox_id, current.generation, "demo") is not None:
-                    with contextlib.suppress(NoLiveWorker):
-                        await self.supervisor.kill(
-                            sandbox.sandbox_id, current.generation, kind="demo", why="lease expired"
+        ended: int | None = None  # the generation of an expired lease this request ended
+        child: Child | None = None
+        try:
+            async with self._lease_lock:
+                # Everything about this sandbox's lease is read under the lock: a double click can't start two.
+                now = now or utc_now()
+                current = self.lease(sandbox.sandbox_id)
+                if current is not None and current.state == "queued":
+                    return current, None
+                if current is not None and current.state == "active":
+                    if current.deadline > now:
+                        raise LeaseRefused("lease_already_active")
+                    # Expired but not yet ended by the tick: its worker goes before a new lease starts one.
+                    if self.supervisor.live(sandbox.sandbox_id, current.generation, "demo") is not None:
+                        with contextlib.suppress(NoLiveWorker):
+                            await self.supervisor.kill(
+                                sandbox.sandbox_id, current.generation, kind="demo", why="lease expired"
+                            )
+                    self._end_lease(sandbox.sandbox_id, "expired")
+                    ended = current.generation
+                self._end_stale_queued(now)
+                if source is not None:
+                    self._check_lease_budgets(source, sandbox.sandbox_id, now)
+                if (
+                    proof_watermark is not None
+                    and self.lease_occupancy(now) >= proof_watermark
+                    and not (prove is not None and prove())
+                ):
+                    raise ProofRequired()
+                waiting = self._open_leases("state = 'queued'", ())
+                if waiting == 0 and self._leases_held(now) < self._demo_capacity():
+                    try:
+                        child = await self.supervisor.spawn(
+                            sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
                         )
-                self._end_lease(sandbox.sandbox_id, "expired")
-            self._end_stale_queued(now)
-            if source is not None:
-                self._check_lease_budgets(source, sandbox.sandbox_id, now)
-            if (
-                proof_watermark is not None
-                and self.lease_occupancy(now) >= proof_watermark
-                and not (prove is not None and prove())
-            ):
-                raise ProofRequired()
-            waiting = self._open_leases("state = 'queued'", ())
-            child: Child | None = None
-            if waiting == 0 and self._leases_held(now) < self._demo_capacity():
-                try:
-                    child = await self.supervisor.spawn(
-                        sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
-                    )
-                except SlotsFull:
-                    child = None  # an ended lease's worker is still being reaped: wait in the queue
-            if child is None and waiting >= config.LEASE_QUEUE_MAX.value:
-                raise LeaseRefused("queue_full")
-            lease_id = f"ls-{secrets.token_hex(6)}"
-            address, prefix = source or ("local", "local")
-            with self._write() as c:
-                still = c.execute(
-                    "SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open' AND active_generation = ?",
-                    (sandbox.sandbox_id, g),
-                ).fetchone()
-                if still:
-                    c.execute(
-                        "UPDATE demo_lease SET state = 'ended', ended_at = ?"
-                        " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
-                        (now, sandbox.sandbox_id),
-                    )
-                    c.execute(
-                        "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix,"
-                        " state, deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            lease_id,
-                            sandbox.sandbox_id,
-                            g,
-                            address,
-                            prefix,
-                            "active" if child else "queued",
-                            _plus(now, self.lease_s),
-                            now,
-                        ),
-                    )
+                    except SlotsFull:
+                        child = None  # an ended lease's worker is still being reaped: wait in the queue
+                if child is None and waiting >= config.LEASE_QUEUE_MAX.value:
+                    raise LeaseRefused("queue_full")
+                lease_id = f"ls-{secrets.token_hex(6)}"
+                address, prefix = source or ("local", "local")
+                with self._write() as c:
+                    still = c.execute(
+                        "SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open' AND active_generation = ?",
+                        (sandbox.sandbox_id, g),
+                    ).fetchone()
+                    if still:
+                        c.execute(
+                            "UPDATE demo_lease SET state = 'ended', ended_at = ?"
+                            " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
+                            (now, sandbox.sandbox_id),
+                        )
+                        c.execute(
+                            "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix,"
+                            " state, deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                lease_id,
+                                sandbox.sandbox_id,
+                                g,
+                                address,
+                                prefix,
+                                "active" if child else "queued",
+                                _plus(now, self.lease_s),
+                                now,
+                            ),
+                        )
+        finally:
+            if ended is not None and child is None:
+                # No new worker will settle what that lease's crash demo held: a recovery slot does, as in the
+                # tick (ADR 001: approvals always settle).
+                self._recover_if_open(sandbox.sandbox_id, ended)
         if not still:
             # A closure won the race: the new worker must not outlive admission on g.
             if child is not None:

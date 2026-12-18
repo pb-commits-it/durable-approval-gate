@@ -159,7 +159,7 @@ def load(directory: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     for path in sorted(directory.glob("*.json")) if directory.exists() else []:
         try:
             r = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             bad.append({"file": path.name, "problem": f"unreadable: {exc}"})
             continue
         found = problems_with(r)

@@ -24,7 +24,7 @@ import ipaddress
 import os
 import socket
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from types import FrameType
@@ -107,6 +107,22 @@ def loopback(host: str) -> bool:
         return host == "localhost"
 
 
+def seconds(least: int) -> Callable[[str], int]:
+    """An argparse type: whole seconds, at least ``least``. A zero or negative tick interval would start health
+    stale, so it is refused at the command line rather than served degraded."""
+
+    def check(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number of seconds") from None
+        if value < least:
+            raise argparse.ArgumentTypeError(f"{value} is less than {least}")
+        return value
+
+    return check
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Run the durable approval gate's coordinator.")
     p.add_argument("--state-dir", type=Path, required=True)
@@ -120,10 +136,12 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     where.add_argument("--uds", type=Path, help="serve on this Unix socket (behind nginx)")
     where.add_argument("--listen", help="serve on HOST:PORT; the host must be a loopback address")
     p.add_argument("--ctl", type=Path, help="control socket for the timer's tick (Linux, SO_PEERCRED)")
-    p.add_argument("--self-tick", type=int, default=0, help="local runs only: tick every N seconds in-process")
+    p.add_argument(
+        "--self-tick", type=seconds(0), default=0, help="local runs only: tick every N seconds in-process (0: off)"
+    )
     p.add_argument(
         "--tick-interval",
-        type=int,
+        type=seconds(1),
         default=60,
         help="seconds between the timer's ticks; health goes stale after two intervals without one",
     )

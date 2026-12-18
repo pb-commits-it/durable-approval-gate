@@ -35,7 +35,7 @@ export interface TokenV {
   fill: Fill;
   style: Style;
   label: string;
-  tag: 'wait' | 'held' | 'flight' | 'conflict' | 'rejected' | 'expired' | 'rollback';
+  tag: 'wait' | 'held' | 'flight' | 'conflict' | 'rejected' | 'expired';
   fresh: boolean;
 }
 
