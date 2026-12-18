@@ -83,3 +83,12 @@ BEGIN SELECT RAISE(ABORT, 'sandbox_identity_is_fixed'); END;
 CREATE TRIGGER demo_lease_deadline_fixed BEFORE UPDATE OF deadline ON demo_lease
 WHEN NEW.deadline IS NOT OLD.deadline AND NOT (OLD.state = 'queued' AND NEW.state = 'active')
 BEGIN SELECT RAISE(ABORT, 'lease_deadline_is_fixed'); END;
+
+-- Leases are never deleted (so REPLACE can't get around the deadline rule) and only move forward.
+CREATE TRIGGER demo_lease_no_delete BEFORE DELETE ON demo_lease
+BEGIN SELECT RAISE(ABORT, 'leases_are_permanent'); END;
+CREATE TRIGGER demo_lease_state_forward BEFORE UPDATE OF state ON demo_lease
+WHEN NEW.state IS NOT OLD.state AND NOT (
+     (OLD.state = 'queued' AND NEW.state IN ('active', 'ended', 'expired'))
+  OR (OLD.state = 'active' AND NEW.state IN ('ended', 'expired')))
+BEGIN SELECT RAISE(ABORT, 'lease_state_moves_forward_only'); END;

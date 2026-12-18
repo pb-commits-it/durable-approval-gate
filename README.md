@@ -52,3 +52,7 @@ On Linux this runs the real pidfd supervisor. On macOS the service runs, but wor
 ## Repository guardrails
 
 `.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` are installed from `field-kit`. They check the commit identity and attribution locally; CI runs the same history check on every pull request.
+
+## Licence
+
+The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.

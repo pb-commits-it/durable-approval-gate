@@ -26,12 +26,13 @@ Then open `http://localhost:8707/support/durable-approval-gate/` in Chrome or Fi
 
 ## What to try
 
-1. **Start the demo.** This mints the visitor session and creates the sandbox. Policy approves the examples under $500.00; anything at or above $500.00 waits for a person.
-2. **Start a worker.** This takes a demo lease and starts a dedicated worker process. The policy approvals settle into receipts, and one of them settles as a `DomainConflict` (the seed's returned line).
-3. **Kill the worker.** The process gets a real `SIGKILL` through its pidfd. The event log shows `signal 9` with the pid and start ticks.
-4. **Approve a waiting credit** while the worker is dead. It is saved as `Approved` and held.
-5. **Restart the worker.** The held credit is applied exactly once: one receipt and one ledger entry.
-6. **Reset.** The generation closes, its approvals drain, the WAL is checkpointed, and generation 2 starts empty.
+1. **Start the demo.** This mints the visitor session and creates the sandbox. Policy approves the examples under $500.00, and a short-lived recovery worker settles them straight away. One of them settles as a `DomainConflict`, because the seed's line was returned elsewhere. Anything at or above $500.00 waits for a person.
+2. **Start a worker.** This takes a demo lease and starts a dedicated worker process, which stays up until the lease ends.
+3. **Approve a waiting credit.** The worker applies it at once: one receipt and one ledger entry.
+4. **Kill the worker.** The process gets a real `SIGKILL` through its pidfd, and the event log shows `signal 9` with the pid and start ticks.
+5. **Approve another waiting credit** while the worker is dead. It is saved as `Approved` and held.
+6. **Restart the worker.** The held credit is applied exactly once.
+7. **Reset.** The generation closes, its approvals drain, the WAL is checkpointed, and generation 2 starts.
 
 ## Stop
 
