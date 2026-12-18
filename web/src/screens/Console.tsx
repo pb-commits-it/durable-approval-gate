@@ -587,7 +587,7 @@ export function Console({ route, store }: { route: Route; store: ConsoleStore })
   const local = useMemo(isLocalRun, []);
 
   // A ticket from the overview arrives as ?run=R-12&intent=<request id>. The id is the click's: reloading this link
-  // sends the same id, and the service answers with the action it already recorded.
+  // sends the same id, and the service answers with the action it already holds.
   useEffect(() => {
     const run = route.query.get('run');
     const intent = route.query.get('intent');

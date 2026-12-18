@@ -380,7 +380,7 @@ function Ticket() {
                 href={href('console', { run: run.id })}
                 onClick={(e) => {
                   // One request id per click: the console sends it with the proposal, so a retry or a reload of the
-                  // same link is recorded once.
+                  // same link is saved once.
                   e.preventDefault();
                   location.hash = href('console', { run: run.id, intent: newRequestId('ticket') });
                 }}

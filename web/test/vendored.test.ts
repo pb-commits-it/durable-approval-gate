@@ -21,14 +21,14 @@ describe('vendored @field-kit/design files', () => {
     expect(record.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  test.each(Object.entries(record.files))('%s is byte for byte the recorded copy', (_src, spec) => {
+  test.each(Object.entries(record.files))('%s is byte for byte the copy VENDORED.json lists', (_src, spec) => {
     const body = fs.readFileSync(path.join(WEB, '..', spec.to));
     expect(createHash('sha256').update(body).digest('hex')).toBe(spec.sha256);
   });
 
   test('nothing in the vendor folder is unrecorded', () => {
-    const recorded = new Set(Object.values(record.files).map((f) => path.resolve(WEB, '..', f.to)));
-    const extra = walk(VENDOR).filter((f) => !f.endsWith('VENDORED.json') && !recorded.has(f));
+    const listed = new Set(Object.values(record.files).map((f) => path.resolve(WEB, '..', f.to)));
+    const extra = walk(VENDOR).filter((f) => !f.endsWith('VENDORED.json') && !listed.has(f));
     expect(extra).toEqual([]);
   });
 });

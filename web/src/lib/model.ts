@@ -208,7 +208,7 @@ function at(m: Model, iso: string): number {
 }
 
 /**
- * Applies one committed event. Events must arrive in sequence order for this generation; anything else is recorded in
+ * Applies one committed event. Events must arrive in sequence order for this generation; anything else is kept in
  * `problems` and skipped, so a gap can never be papered over.
  */
 export function applyEvent(m: Model, e: ApiEvent): void {

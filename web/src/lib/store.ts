@@ -439,7 +439,7 @@ export const REASONS: Record<string, string> = {
   generation_closed: 'this generation is closed',
   deadline_passed: "the sandbox's deadline has passed",
   stale_generation: 'the request named an earlier generation',
-  conflicting_decision: 'a different decision is already recorded',
+  conflicting_decision: 'a different decision was already made',
   digest_mismatch: 'the payload does not match',
   no_active_lease: 'no worker lease is active; start a worker first',
   lease_expired: 'the worker lease has expired; start a worker again',
