@@ -2,8 +2,10 @@
 
 Every rule fails closed: anything the checker can't positively accept is a violation.
 
-- Files are parsed strictly: YAML 1.2 booleans only (``true``/``false``; ``on``, ``yes``, ``no`` and ``off``
-  stay strings), string mapping keys only, and no duplicate or merge (``<<``) keys.
+- Files are parsed strictly: no explicit tags (``!!set``, ``!!omap``, ``!!null`` and the rest), no anchors or
+  aliases, YAML 1.2 booleans only (``true``/``false`` in their three spellings; ``on``, ``yes``, ``no`` and
+  ``off`` stay strings), string mapping keys only, and no duplicate or merge (``<<``) keys. GitHub ignores
+  container tags, so a tag could make this checker see a different document than GitHub runs.
 - Every ``uses:`` is a string. Remote actions and reusable workflows are pinned to a full 40-hex commit
   SHA; ``docker://`` images are pinned by ``sha256`` digest. Local ``./`` references must exist in the
   repository and are checked as what the caller expects: a job-level ``uses`` names a workflow, a
@@ -56,7 +58,9 @@ StrictLoader.yaml_implicit_resolvers = {
     first: [(tag, rx) for tag, rx in resolvers if tag != "tag:yaml.org,2002:bool"]
     for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
-StrictLoader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|false)$"), list("tf"))
+StrictLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
+)
 
 
 def _strict_mapping(loader: yaml.SafeLoader, node: Node, deep: bool = False) -> dict[Any, Any]:
@@ -78,8 +82,22 @@ def _strict_mapping(loader: yaml.SafeLoader, node: Node, deep: bool = False) -> 
 StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping)
 
 
+class Refused(yaml.YAMLError):
+    """The document uses YAML features this checker refuses rather than interprets."""
+
+
 def load(text: str) -> Any:
-    return yaml.load(text, Loader=StrictLoader)  # StrictLoader is a SafeLoader subclass
+    """Parse strictly. Explicit tags, anchors and aliases are refused before anything is constructed."""
+    for event in yaml.parse(text, Loader=StrictLoader):
+        if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
+            raise Refused("anchors and aliases are not allowed")
+        tag = getattr(event, "tag", None)
+        if tag is not None:
+            raise Refused(f"explicit tag {tag!r} is not allowed")
+    try:
+        return yaml.load(text, Loader=StrictLoader)  # StrictLoader is a SafeLoader subclass
+    except (KeyError, ValueError, TypeError, RecursionError) as exc:
+        raise Refused(f"not accepted: {type(exc).__name__}") from exc
 
 
 def _strings(node: Any) -> Iterator[str]:
@@ -119,11 +137,15 @@ class Checker:
                 files = [target / n for n in ("action.yml", "action.yaml") if (target / n).is_file()]
                 if not files:
                     return [f"{path}: local action has no action.yml: {ref}"]
-                target = files[0]
+                target = files[0].resolve()
+                if self.root not in target.parents:
+                    return [f"{path}: local reference leaves the repository: {ref}"]
             elif not target.is_file():
                 return [f"{path}: local workflow not found: {ref}"]
             return self.check(target, expect, stack)
         if ref.startswith("docker://"):
+            if expect == "workflow":
+                return [f"{path}: a job can't use a docker image: {ref}"]
             image = ref[len("docker://") :]
             return [] if DIGEST.fullmatch(image) else [f"{path}: docker image not pinned by digest: {ref}"]
         if not PINNED.fullmatch(ref):
@@ -244,6 +266,9 @@ class Checker:
 
 
 def file_kind(path: Path) -> Kind:
+    """Anything under .github/workflows is a workflow; elsewhere, action.yml/action.yaml are actions."""
+    if ".github/workflows" in path.resolve().as_posix():
+        return "workflow"
     return "action" if path.name in ("action.yml", "action.yaml") else "workflow"
 
 
@@ -255,7 +280,9 @@ def check(path: Path, root: Path | None = None, kind: Kind | None = None) -> lis
 def default_files(root: Path) -> list[Path]:
     files = sorted((root / ".github/workflows").glob("*.y*ml"))
     files += sorted(
-        p for p in root.rglob("action.y*ml") if not SKIP_DIRS.intersection(p.relative_to(root).parts)
+        p
+        for p in root.rglob("action.y*ml")
+        if not SKIP_DIRS.intersection(p.relative_to(root).parts) and ".github/workflows" not in p.as_posix()
     )
     return files
 
