@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { attractSettled } from '../src/lib/attract';
+import { LOOP_MS, attractSettled } from '../src/lib/attract';
 import { HERO, heroLabel } from '../src/lib/heroPath';
-import { ATTRACT_BEATS, type Sim } from '../src/lib/illustration';
+import { ATTRACT_BEATS, Sim } from '../src/lib/illustration';
 
 /** What the hero's strip and drawing show for a settled stage, in hero-path.json's terms. */
 function shown(sim: Sim) {
@@ -21,6 +21,19 @@ function shown(sim: Sim) {
 describe("the overview hero's illustration", () => {
   test('follows the example run, stage by stage', () => {
     expect(ATTRACT_BEATS.map((b) => b.key)).toEqual(HERO.stages.map((s) => s.key));
+  });
+
+  test('kills its worker only between settlements, so no settlement is ever cut short on screen', () => {
+    const sim = new Sim('attract');
+    const kill = sim.kill.bind(sim);
+    const settling: (string | null)[] = [];
+    sim.kill = () => {
+      settling.push(sim.s.flight?.action ?? null);
+      return kill();
+    };
+    Sim.attractScript(sim);
+    sim.advance(LOOP_MS);
+    expect(settling).toEqual([null]);
   });
 
   test.each(HERO.stages.map((s, i) => [s.key, i] as const))('shows the readouts the service gave at the %s stage', (_key, i) => {

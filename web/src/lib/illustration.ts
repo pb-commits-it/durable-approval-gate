@@ -106,12 +106,6 @@ export interface Flight {
   commitAt: number;
 }
 
-export interface Rollback {
-  action: string;
-  at: number;
-  progress: number;
-}
-
 export interface LastCommit {
   action: string;
   at: number;
@@ -136,7 +130,6 @@ export interface SimState {
   approvalSeq: number;
   nextId: number;
   flight: Flight | null;
-  rollback: Rollback | null;
   lastCommit: LastCommit | null;
   lastKillAt: number | null;
   lastGateOpen: { action: string; at: number } | null;
@@ -204,7 +197,6 @@ function baseState(now: number, generation: number): SimState {
     approvalSeq: 0,
     nextId: 1001,
     flight: null,
-    rollback: null,
     lastCommit: null,
     lastKillAt: null,
     lastGateOpen: null,
@@ -368,7 +360,6 @@ export class Sim {
       startedAt: s.now,
       commitAt: s.now + TIMING.travel + TIMING.press,
     };
-    s.rollback = null;
   }
 
   private commit() {
@@ -514,8 +505,6 @@ export class Sim {
     );
     if (s.flight) {
       const f = s.flight;
-      const progress = Math.min(1, (s.now - f.startedAt) / (f.commitAt - f.startedAt));
-      s.rollback = { action: f.action, at: s.now, progress };
       s.flight = null;
       this.note(`${f.action}: settlement never committed, so nothing was written. Still Approved.`, 'hold', f.action);
     }
