@@ -17,5 +17,6 @@
 | [0013](0013-local-development-without-pidfd.md) | Local development without pidfd |
 | [0014](0014-values-still-to-be-measured.md) | Values still to be measured |
 | [0015](0015-ledger-storage-details.md) | Ledger storage details |
+| [0016](0016-kill-test-harness.md) | The kill-test harness and its receipts |
 
 D1–D11 come from the project architecture. 0012 onwards fill in detail it leaves open, consistent with it.

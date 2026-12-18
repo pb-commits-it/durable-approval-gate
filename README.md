@@ -8,7 +8,7 @@ That is the whole demo. The support desk of Cotter & Key, a fictional parts dist
 
 ## Status
 
-In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, and the SQLite ledger (schema, triggers, the approve and settle transactions, and their tests). The worker supervisor, the API and the console are **planned** for the next slices. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, and the Linux kill-test matrix. The API and the console are **planned** for the next slices. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
 
 ## What's real and what's an example
 
@@ -29,17 +29,17 @@ uv run --locked pytest
 uv run --locked python -m approval_gate.runtime     # the interpreter and SQLite build this would run on
 ```
 
-Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped.
+Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check; kill-test results come only from the Linux CI matrix (`tests/killtest/`).
 
 ## How it's built to hold
 
 The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/README.md):
 
-- one coordinator process will supervise workers through Linux pidfds, with no fallback (D1, D5);
+- one coordinator process supervises workers through Linux pidfds, with no fallback (D1, D5);
 - an approval reserves capacity in the same SQLite transaction that records it (D2);
 - settlement writes each approval's one unique receipt, with every effect, in one transaction, with no in-between state to get stuck in (D3);
 - SQLite triggers hold the invariants the code isn't trusted with alone;
-- reset and expiry will close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
+- reset and expiry close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
 
 ## Repository guardrails
 
