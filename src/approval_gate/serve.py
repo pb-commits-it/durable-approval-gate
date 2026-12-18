@@ -1,9 +1,9 @@
 """Run the coordinator: API v1, the session authority, the supervisor, closure scheduling and health (D1).
 
-Production (systemd, behind nginx)::
+Production (systemd socket activation, behind nginx)::
 
     python -m approval_gate.serve --state-dir /var/lib/field/durable-approval-gate \\
-        --uds /run/field/durable-approval-gate/app.sock --ctl /run/field/durable-approval-gate/ctl.sock \\
+        --socket-activation --ctl /run/field/durable-approval-gate/ctl.sock \\
         --origin https://field.drbee.me --health-socket /run/field-health/nginx.sock
 
 Local run (one machine, loopback only; see docs/walkthrough.md)::
@@ -50,6 +50,23 @@ def sd_notify(message: str) -> bool:
     return True
 
 
+SD_LISTEN_FDS_START = 3
+
+
+def activated_socket() -> int:
+    """The one listening socket systemd passed to this process (sd_listen_fds), or SystemExit."""
+    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        raise SystemExit("--socket-activation needs exactly one socket passed by systemd to this process")
+    fd = SD_LISTEN_FDS_START
+    sock = socket.socket(fileno=fd)
+    if sock.family != socket.AF_UNIX:
+        raise SystemExit("the activated socket is not a Unix socket")
+    sock.detach()
+    for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        os.environ.pop(name, None)
+    return fd
+
+
 def loopback(host: str) -> bool:
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -62,6 +79,11 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--state-dir", type=Path, required=True)
     p.add_argument("--origin", required=True, help="the exact Origin every mutation must carry")
     where = p.add_mutually_exclusive_group(required=True)
+    where.add_argument(
+        "--socket-activation",
+        action="store_true",
+        help="serve on the Unix socket systemd passes in (field-durable-approval-gate.socket sets its owner and mode)",
+    )
     where.add_argument("--uds", type=Path, help="serve on this Unix socket (behind nginx)")
     where.add_argument("--listen", help="serve on HOST:PORT; the host must be a loopback address")
     p.add_argument("--ctl", type=Path, help="control socket for the timer's tick (Linux, SO_PEERCRED)")
@@ -148,8 +170,9 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
             await coordinator.stop()
             authority.close()
 
+    behind_nginx = ns.uds is not None or ns.socket_activation
     settings = Settings(
-        origin=ns.origin, trust_forwarded_address=ns.uds is not None, web_dir=ns.web_dir, pidfd_available=pidfd
+        origin=ns.origin, trust_forwarded_address=behind_nginx, web_dir=ns.web_dir, pidfd_available=pidfd
     )
     app = create_app(settings, coordinator, authority, health, lifespan=lifespan)
     common = dict(
@@ -161,6 +184,8 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         access_log=False,
         log_level="info",
     )
+    if ns.socket_activation:
+        return app, uvicorn.Config(app, fd=activated_socket(), **common)  # type: ignore[arg-type]
     if ns.uds:
         if ns.uds.exists():
             ns.uds.unlink()

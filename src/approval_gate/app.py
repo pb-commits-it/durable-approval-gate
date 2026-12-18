@@ -55,7 +55,7 @@ def error_response(status: int, error: str, detail: str | None = None, **extra: 
 class Settings:
     origin: str
     trust_forwarded_address: bool = False
-    """True only behind nginx on the Unix socket: nginx overwrites ``X-Field-Client-Addr`` with its peer."""
+    """True only behind nginx on the Unix socket: nginx overwrites ``X-Forwarded-For`` with its peer address."""
     web_dir: Path | None = None
     """Serve the static console and seed from here (local runs). In production nginx serves them."""
     pidfd_available: bool = True
@@ -156,7 +156,7 @@ def create_app(
     @app.middleware("http")
     async def _no_store(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         response = await call_next(request)
-        if request.url.path.startswith((API, "/session/", "/healthz", "/__field/")):
+        if request.url.path.startswith((API, "/session/", "/healthz", "/internal/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -165,10 +165,11 @@ def create_app(
 
     async def client_address(request: Request) -> str:
         if settings.trust_forwarded_address:
-            addr = request.headers.get("x-field-client-addr")
-            if not addr:
+            # nginx overwrites X-Forwarded-For with its peer ($remote_addr): exactly one address, never a chain.
+            addr = request.headers.get("x-forwarded-for", "")
+            if not addr or "," in addr:
                 raise ApiError(400, "unusable_network_identity")
-            return addr
+            return addr.strip()
         if request.client is None:
             raise ApiError(400, "unusable_network_identity")
         return request.client.host
@@ -254,13 +255,16 @@ def create_app(
             response.headers["Set-Cookie"] = authority.cookie(minted.token)
         return response
 
-    @app.get("/__field/session-check")
-    async def session_check(request: Request) -> Response:
-        """nginx's ``auth_request`` target (internal location). 204 with the session hash, or 401."""
-        found = authority.validate(request.cookies.get(COOKIE), now_ms())
+    @app.get("/internal/session/validate")
+    async def session_validate(request: Request) -> Response:
+        """nginx's ``auth_request`` target (an ``internal`` location there). 204 with the visitor's anonymous
+        session identity and its expiry for the destination service, or 401. It never creates anything."""
+        token = request.cookies.get(COOKIE)
+        found = authority.validate(token, now_ms())
         if found is None:
             return Response(status_code=401, headers=NO_STORE)
-        return Response(status_code=204, headers={**NO_STORE, "X-Field-Session": found})
+        headers = {**NO_STORE, "X-Field-Sandbox": found, "X-Field-Lease": str(authority.expires_ms(found))}
+        return Response(status_code=204, headers=headers)
 
     # ---- sandbox ---------------------------------------------------------------------------------------------
 

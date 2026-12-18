@@ -75,15 +75,19 @@ async def test_dropping_cookies_does_not_reset_the_address_budget(stack: Stack) 
 async def test_behind_nginx_the_address_comes_from_nginx_only(make_stack: Callable[..., Any]) -> None:
     s = await make_stack(forwarded=True)
     assert (await s.client.post("/session/", headers={"Origin": ORIGIN})).status_code == 400
-    r = await s.client.post("/session/", headers={"Origin": ORIGIN, "X-Field-Client-Addr": "203.0.113.9"})
+    chain = {"Origin": ORIGIN, "X-Forwarded-For": "198.51.100.1, 203.0.113.9"}
+    assert (await s.client.post("/session/", headers=chain)).status_code == 400  # never a client-built chain
+    r = await s.client.post("/session/", headers={"Origin": ORIGIN, "X-Forwarded-For": "203.0.113.9"})
     assert r.status_code == 201
 
 
-async def test_session_check_for_nginx_auth_request(stack: Stack) -> None:
-    assert (await stack.client.get("/__field/session-check")).status_code == 401
+async def test_session_validation_for_nginx_auth_request(stack: Stack) -> None:
+    assert (await stack.client.get("/internal/session/validate")).status_code == 401
     await stack.start()
-    r = await stack.client.get("/__field/session-check")
-    assert r.status_code == 204 and len(r.headers["x-field-session"]) == 64
+    r = await stack.client.get("/internal/session/validate")
+    assert r.status_code == 204 and len(r.headers["x-field-sandbox"]) == 64
+    assert int(r.headers["x-field-lease"]) > 0
+    assert stack.authority.active(0) == 1  # validation created nothing
 
 
 # ---- sandbox ----------------------------------------------------------------------------------------------------

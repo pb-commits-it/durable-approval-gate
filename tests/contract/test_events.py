@@ -42,7 +42,7 @@ async def server(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
     client = httpx.AsyncClient(
         transport=httpx.AsyncHTTPTransport(uds=str(sock)),
         base_url="http://test.example",
-        headers={"X-Field-Client-Addr": "203.0.113.5"},  # what nginx sets from its peer address
+        headers={"X-Forwarded-For": "203.0.113.5"},  # what nginx sets from its peer address
     )
     try:
         yield client

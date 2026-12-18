@@ -221,6 +221,14 @@ class SessionAuthority:
             return None
         return digest
 
+    def expires_ms(self, session_hash: str) -> int | None:
+        """The server-side expiry of a session, for the metadata nginx forwards to a destination service."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT expires_ms FROM session WHERE session_hash = ?", (session_hash,)
+            ).fetchall()
+        return int(rows[0][0]) if rows else None
+
     # ---- minting -----------------------------------------------------------------------------
 
     def _key_for(self, value: str) -> str:
