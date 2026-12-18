@@ -7,6 +7,7 @@ live project exists.
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import shutil
 import socket
@@ -17,6 +18,7 @@ from typing import Any
 
 from . import config
 from .coordinator import Coordinator
+from .session import SessionAuthority, now_ms
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -32,14 +34,15 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
 
 
 def sibling_ok(health_socket: Path, slug: str, timeout_s: float = 2.0) -> bool:
+    """Blocking: call it off the event loop (``Health.report`` uses a thread)."""
+    conn = _UnixHTTPConnection(str(health_socket), timeout_s)
     try:
-        conn = _UnixHTTPConnection(str(health_socket), timeout_s)
         conn.request("GET", f"/__field-health/{slug}")
-        status = conn.getresponse().status
-        conn.close()
-        return status == 200
-    except OSError:
+        return conn.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
         return False
+    finally:
+        conn.close()
 
 
 @dataclass
@@ -49,10 +52,12 @@ class Health:
     health_socket: Path | None = None
     siblings: tuple[str, ...] = ()
     tick_interval_s: int = 60
+    authority: SessionAuthority | None = None
     last_tick: float | None = None
     started: float = field(default_factory=time.monotonic)
 
-    def report(self) -> tuple[int, dict[str, Any]]:
+    async def report(self) -> tuple[int, dict[str, Any]]:
+        """Run on the event loop's thread (it owns the coordinator's connection); sibling calls go to threads."""
         checks: dict[str, Any] = {}
         try:
             sandboxes = self.coordinator.sandboxes()
@@ -66,6 +71,12 @@ class Health:
         checks["breakers_open"] = statuses.count("breaker_open")
         checks["quarantined"] = statuses.count("quarantined")
         checks["alarms"] = len(self.coordinator.alarms)
+        if self.authority is not None:
+            try:  # a read of the session registry; a token that can't exist, so nothing is found or written
+                self.authority.validate("health-check", now_ms())
+                checks["sessions"] = "ok"
+            except Exception:
+                checks["sessions"] = "unavailable"
         free_mib = shutil.disk_usage(self.state_dir).free // (1024 * 1024)
         checks["disk"] = "ok" if free_mib >= config.DISK_HIGH_WATER.value else "high_water"
         stale_after = 2 * self.tick_interval_s
@@ -73,11 +84,14 @@ class Health:
             checks["tick"] = "waiting" if time.monotonic() - self.started < stale_after else "stale"
         else:
             checks["tick"] = "ok" if time.monotonic() - self.last_tick < stale_after else "stale"
-        if self.health_socket is not None:
-            for slug in self.siblings:
-                checks[f"sibling:{slug}"] = "ok" if sibling_ok(self.health_socket, slug) else "unavailable"
+        if self.health_socket is not None and self.siblings:
+            sock = self.health_socket
+            results = await asyncio.gather(*(asyncio.to_thread(sibling_ok, sock, slug) for slug in self.siblings))
+            for slug, ok in zip(self.siblings, results, strict=True):
+                checks[f"sibling:{slug}"] = "ok" if ok else "unavailable"
         healthy = (
             checks["storage"] == "ok"
+            and checks.get("sessions", "ok") == "ok"
             and checks["disk"] == "ok"
             and checks["tick"] in ("ok", "waiting")
             and checks["breakers_open"] == 0

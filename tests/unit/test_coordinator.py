@@ -459,25 +459,30 @@ async def test_a_demo_workers_operational_exit_counts_toward_the_breaker(coord: 
     assert coord.breaker(s.sandbox_id)["failures"] == 1
 
 
-async def test_without_pidfd_a_drain_opens_the_breaker_and_keeps_the_work(tmp_path: Path) -> None:
-    from approval_gate.supervisor import PidfdUnavailable
-
-    sup = InProcessSupervisor()
-
-    async def refuse(*a: object, **k: object) -> object:
-        raise PidfdUnavailable("pidfd is not available here")
-
-    sup.spawn = refuse  # type: ignore[method-assign]
-    c = make(tmp_path, sup, drain_backoff_ms=1)
+async def test_without_worker_control_a_closure_waits_and_counts_no_failure(tmp_path: Path) -> None:
+    c = make(tmp_path, InProcessSupervisor(), workers_available=False)
     s, _ = await c.create_sandbox("h")
     _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
     await c.request_closure(s.sandbox_id, "reset")
     await c.wait_closure(s.sandbox_id)
-    assert c.sandbox(s.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert c.sandbox(s.sandbox_id).status == "closing"  # type: ignore[union-attr]
+    assert c.breaker(s.sandbox_id)["failures"] == 0
     assert any(a["kind"] == "worker_control_unavailable" for a in c.alarms)
     with c.open_ledger(s.sandbox_id, 1) as led:
         assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
         assert led.meta().admission_closed  # closure step 1 committed; the drain waits for a worker
+    await c.stop()
+
+
+async def test_a_closure_with_nothing_approved_needs_no_worker(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")  # the seed's approvals settle while workers can start
+    c.workers_available = False
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    after = c.sandbox(s.sandbox_id)
+    assert after is not None and after.status == "open" and after.active_generation == 2
+    await c.stop()
 
 
 async def test_a_queued_lease_whose_sandbox_began_closing_is_not_started(tmp_path: Path) -> None:

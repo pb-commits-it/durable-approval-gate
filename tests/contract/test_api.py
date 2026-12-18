@@ -6,14 +6,16 @@ Project 12 will pin this contract and run its own consumer tests against it.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from collections.abc import Callable
+import sqlite3
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-import httpx
 import pytest
 
-from approval_gate import config
+from approval_gate import config, db
+from approval_gate import coordinator as coordinator_module
 from approval_gate.app import API, PREFIX
 from tests.contract.conftest import ORIGIN, Stack
 
@@ -81,13 +83,20 @@ async def test_behind_nginx_the_address_comes_from_nginx_only(make_stack: Callab
     assert r.status_code == 201
 
 
-async def test_session_validation_for_nginx_auth_request(stack: Stack) -> None:
-    assert (await stack.client.get("/internal/session/validate")).status_code == 401
-    await stack.start()
-    r = await stack.client.get("/internal/session/validate")
+async def test_session_validation_for_nginx_auth_request(make_stack: Callable[..., Any]) -> None:
+    s = await make_stack(forwarded=True, address="203.0.113.9")
+    assert (await s.client.get("/internal/session/validate")).status_code == 401
+    await s.start()
+    r = await s.client.get("/internal/session/validate")
     assert r.status_code == 204 and len(r.headers["x-field-sandbox"]) == 64
     assert int(r.headers["x-field-lease"]) > 0
-    assert stack.authority.active(0) == 1  # validation created nothing
+    assert s.authority.active(0) == 1  # validation created nothing
+
+
+async def test_session_validation_exists_only_behind_nginx(stack: Stack) -> None:
+    await stack.start()
+    r = await stack.client.get("/internal/session/validate")
+    assert r.status_code == 404 and r.json() == {"error": "not_found"}
 
 
 # ---- sandbox ----------------------------------------------------------------------------------------------------
@@ -110,9 +119,39 @@ async def test_the_seeded_queue(stack: Stack) -> None:
     await stack.start()
     rows = await actions(stack)
     assert len(rows) == 11 and rows[0]["action_id"] == "A-1033"
-    assert {a["state"] for a in rows} == {"Approved", "Waiting"}
+    # The seed's policy approvals have settled before the sandbox is returned: every reader sees the same state.
+    assert {a["state"] for a in rows} == {"Applied", "DomainConflict", "Waiting"}
     assert all(a["needs_person"] for a in waiting(rows))
     assert (await stack.get("/actions", params={"state": "Nope"})).status_code == 422
+
+
+async def test_without_worker_control_the_seed_waits_and_the_sandbox_stays_open(
+    make_stack: Callable[..., Any],
+) -> None:
+    s = await make_stack(pidfd=False)
+    await s.start()
+    rows = await actions(s)
+    assert {a["state"] for a in rows} == {"Approved", "Waiting"}  # nothing settles where no worker can start
+    await asyncio.sleep(0.05)
+    view = (await s.get("/sandbox")).json()
+    assert view["status"] == "open" and view["breaker"]["failures"] == 0
+    created = await s.post("/actions", {"client_request_id": "click-m-0001", "run_id": "R-12", "step": 1})
+    assert created.status_code == 201
+    assert (await s.client.get("/healthz")).status_code == 200
+
+
+async def test_query_parameters_are_validated(stack: Stack) -> None:
+    await stack.start()
+    for path, params in (
+        ("/actions", {"generation": "0"}),
+        ("/actions", {"generation": "-1"}),
+        ("/ledger", {"after": "-1"}),
+        ("/ledger", {"generation": "0"}),
+        ("/receipts", {"generation": "-2"}),
+        ("/events", {"after": "-1"}),
+    ):
+        r = await stack.get(path, params=params)
+        assert r.status_code == 422 and r.json()["error"] == "invalid_request", (path, params)
 
 
 # ---- proposals, approvals, rejections ---------------------------------------------------------------------------
@@ -262,33 +301,137 @@ def solve(nonce: str, bits: int) -> str:
         i += 1
 
 
+def tunable(monkeypatch: pytest.MonkeyPatch, name: str, value: int) -> None:
+    monkeypatch.setattr(config, name, config.Tunable(name.lower(), value, "test", "test"))
+
+
 async def test_proof_of_work_above_the_watermark_and_queued_leases(
     make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(config, "POW_BITS", config.Tunable("pow_bits", 8, "bits", "test"))
-    a = await make_stack(demo_slots=1, name="pow")
-    await a.start()
+    tunable(monkeypatch, "POW_BITS", 8)
+    host = await make_stack(demo_slots=1, forwarded=True, name="pow")
+    a, b, c = host.visitor("198.51.100.7"), host.visitor("203.0.113.9"), host.visitor("192.0.2.33")
+    for v in (a, b, c):
+        await v.start()
     assert (await a.post("/demo-lease")).status_code == 200  # the only demo slot
-    b_client = httpx.AsyncClient(transport=a.client._transport, base_url="https://test.example")
-    b = Stack(b_client, a.coordinator, a.authority, a.supervisor)
-    await b.start()
     challenge = await b.post("/demo-lease")
     assert challenge.status_code == 401 and challenge.json()["error"] == "proof_of_work_required"
-    c = challenge.json()["challenge"]
-    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{c['nonce']}:not-it"})
+    ch = challenge.json()["challenge"]
+    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{ch['nonce']}:not-it"})
     assert wrong.status_code == 401  # and that nonce is spent
-    c = wrong.json()["challenge"]
-    queued = await b.post("/demo-lease", headers={"X-Field-Proof": f"{c['nonce']}:{solve(c['nonce'], c['bits'])}"})
+    ch = wrong.json()["challenge"]
+    proof = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
+    queued = await b.post("/demo-lease", headers=proof)
     assert queued.status_code == 202 and queued.json()["lease"]["state"] == "queued"
+    replay = await b.post("/demo-lease")  # a replay of the queued request needs no new proof
+    assert replay.status_code == 202 and replay.json()["lease"]["state"] == "queued"
+    assert (await c.post("/demo-lease", headers=proof)).status_code == 401  # a solution works once
     await a.post("/worker/kill")  # frees the slot; the queued lease starts
     for _ in range(50):
         if (await b.get("/worker")).json()["worker"] is not None:
             break
-        import asyncio
-
         await asyncio.sleep(0.01)
     assert (await b.get("/worker")).json()["lease"]["state"] == "active"
-    await b_client.aclose()
+    # Occupancy counts leases, not live processes: a's lease is still active with its worker killed.
+    assert (await c.post("/demo-lease")).status_code == 401
+
+
+async def test_a_solved_challenge_survives_a_refusal_for_another_reason(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunable(monkeypatch, "POW_BITS", 8)
+    tunable(monkeypatch, "LEASE_QUEUE_MAX", 0)
+    host = await make_stack(demo_slots=1, forwarded=True, name="pow2")
+    a, b = host.visitor("198.51.100.7"), host.visitor("203.0.113.9")
+    for v in (a, b):
+        await v.start()
+    assert (await a.post("/demo-lease")).status_code == 200
+    ch = (await b.post("/demo-lease")).json()["challenge"]
+    proof = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
+    full = await b.post("/demo-lease", headers=proof)
+    assert full.status_code == 429 and full.json()["error"] == "queue_full"
+    tunable(monkeypatch, "LEASE_QUEUE_MAX", 1)
+    assert (await b.post("/demo-lease", headers=proof)).status_code == 202  # the same solution still counts
+
+
+# ---- budgets: what one source can take ---------------------------------------------------------------------------
+
+
+async def test_rotating_cookies_does_not_buy_more_demo_leases(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunable(monkeypatch, "POW_WATERMARK", 1_000)
+    host = await make_stack(forwarded=True, name="rotate")
+    first, second = host.visitor("203.0.113.9"), host.visitor("203.0.113.9")  # one address, two cookie jars
+    for v in (first, second):
+        await v.start()
+    assert (await first.post("/demo-lease")).status_code == 200
+    r = await second.post("/demo-lease")
+    assert r.status_code == 429 and r.json()["error"] == "address_lease_budget"
+    neighbour, third = host.visitor("203.0.113.10"), host.visitor("203.0.113.11")  # the same /24
+    for v in (neighbour, third):
+        await v.start()
+    assert (await neighbour.post("/demo-lease")).status_code == 200
+    r = await third.post("/demo-lease")
+    assert r.status_code == 429 and r.json()["error"] == "prefix_lease_budget"
+    elsewhere = host.visitor("198.51.100.7")
+    await elsewhere.start()
+    assert (await elsewhere.post("/demo-lease")).status_code == 200
+    assert host.coordinator.lease_occupancy() == 75  # three of four slots, one per source budget
+
+
+async def test_the_lease_queue_is_bounded(make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    tunable(monkeypatch, "POW_WATERMARK", 1_000)
+    tunable(monkeypatch, "LEASE_QUEUE_MAX", 1)
+    host = await make_stack(demo_slots=1, forwarded=True, name="queue")
+    a, b, c = host.visitor("198.51.100.7"), host.visitor("203.0.113.9"), host.visitor("192.0.2.33")
+    for v in (a, b, c):
+        await v.start()
+    assert (await a.post("/demo-lease")).status_code == 200
+    assert (await b.post("/demo-lease")).status_code == 202
+    r = await c.post("/demo-lease")
+    assert r.status_code == 429 and r.json()["error"] == "queue_full"
+
+
+async def test_proposals_per_generation_are_bounded(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    tunable(monkeypatch, "ACTIONS_PER_GENERATION", 12)  # the seed's 11 and one more
+    await stack.start()
+    body = {"client_request_id": "click-n-0001", "run_id": "R-12", "step": 1}
+    assert (await stack.post("/actions", body)).status_code == 201
+    r = await stack.post("/actions", {**body, "client_request_id": "click-n-0002"})
+    assert r.status_code == 429 and r.json()["error"] == "action_budget"
+    assert (await stack.post("/actions", body)).status_code == 200  # a retry is still answered
+
+
+async def test_resets_per_sandbox_are_bounded(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    tunable(monkeypatch, "GENERATIONS_PER_SANDBOX", 2)
+    await stack.start()
+    r = await stack.post("/sandbox/reset")
+    assert r.status_code == 202
+    await stack.coordinator.wait_closure(r.json()["sandbox_id"])
+    again = await stack.post("/sandbox/reset")
+    assert again.status_code == 429 and again.json()["error"] == "generation_budget"
+
+
+async def test_live_sandboxes_are_bounded(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    tunable(monkeypatch, "SANDBOXES_LIVE", 1)
+    await stack.start()
+    other = stack.visitor()
+    assert (await other.client.post("/session/", headers={"Origin": ORIGIN})).status_code == 201
+    r = await other.post("/sandbox")
+    assert r.status_code == 429 and r.json()["error"] == "sandbox_budget"
+    assert (await stack.post("/sandbox")).status_code == 200  # the sandbox that exists is still returned
+
+
+async def test_restarts_per_lease_are_bounded(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    tunable(monkeypatch, "RESTARTS_PER_LEASE", 2)
+    await stack.start()
+    assert (await stack.post("/demo-lease")).status_code == 200  # start 1
+    assert (await stack.post("/worker/kill")).status_code == 202
+    assert (await stack.post("/worker/restart")).status_code == 202  # start 2
+    assert (await stack.post("/worker/kill")).status_code == 202
+    r = await stack.post("/worker/restart")
+    assert r.status_code == 429 and r.json()["error"] == "restart_budget" and r.json()["demo"] == "incomplete"
 
 
 # ---- everything else -------------------------------------------------------------------------------------------------
@@ -332,3 +475,132 @@ async def test_a_quarantined_sandbox_refuses_reset_and_mutations(stack: Stack) -
     ).status_code == 409
     health = await stack.client.get("/healthz")
     assert health.status_code == 503 and health.json()["checks"]["quarantined"] == 1
+
+
+# ---- decisions need admission and the active generation ----------------------------------------------------------
+
+
+def set_status(s: Stack, sandbox_id: str, status: str) -> None:
+    with s.coordinator._write() as c:
+        c.execute("UPDATE sandbox SET status = ? WHERE sandbox_id = ?", (status, sandbox_id))
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        ("quarantined", 409, "quarantined"),
+        ("breaker_open", 409, "breaker_open"),
+        ("closing", 409, "closing"),
+        ("inactive", 410, "sandbox_expired"),
+    ],
+)
+async def test_decisions_need_an_admitting_sandbox(stack: Stack, status: str, code: int, error: str) -> None:
+    await stack.start()
+    sandbox_id = (await stack.get("/sandbox")).json()["sandbox_id"]
+    w = waiting(await actions(stack))
+    before = {a["action_id"]: a["state"] for a in await actions(stack)}
+    set_status(stack, sandbox_id, status)
+    approve = await stack.post(
+        f"/actions/{w[0]['action_id']}/approve", {"generation": 1, "payload_digest": w[0]["payload_digest"]}
+    )
+    reject = await stack.post(f"/actions/{w[1]['action_id']}/reject", {"generation": 1})
+    for r in (approve, reject):
+        assert r.status_code == code and r.json()["error"] == error
+    assert {a["action_id"]: a["state"] for a in await actions(stack)} == before  # nothing changed on disk
+
+
+async def test_a_visitor_past_the_deadline_cannot_decide(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    await stack.start()
+    w = waiting(await actions(stack))[0]
+    monkeypatch.setattr(coordinator_module, "utc_now", lambda: "2999-01-01T00:00:00.000000Z")
+    r = await stack.post(f"/actions/{w['action_id']}/approve", {"generation": 1, "payload_digest": w["payload_digest"]})
+    assert r.status_code == 410 and r.json()["error"] == "sandbox_expired"
+
+
+async def test_decisions_on_another_generation(stack: Stack) -> None:
+    await stack.start()
+    w = waiting(await actions(stack))
+    r = await stack.post("/sandbox/reset")
+    await stack.coordinator.wait_closure(r.json()["sandbox_id"])
+    old = await stack.post(f"/actions/{w[0]['action_id']}/reject", {"generation": 1})
+    assert old.status_code == 410 and old.json()["error"] == "generation_closed"
+    ahead = await stack.post(
+        f"/actions/{w[0]['action_id']}/approve", {"generation": 5, "payload_digest": w[0]["payload_digest"]}
+    )
+    assert ahead.status_code == 409 and ahead.json()["error"] == "stale_generation"
+
+
+# ---- the error contract ----------------------------------------------------------------------------------------------
+
+
+async def test_a_streamed_body_over_the_limit_is_413(stack: Stack) -> None:
+    await stack.start()
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for _ in range(3):
+            yield b" " * 1_000
+
+    r = await stack.client.post(
+        f"{API}/actions", content=chunks(), headers={"Origin": ORIGIN, "Content-Type": "application/json"}
+    )
+    assert r.status_code == 413 and r.json()["error"] == "body_too_large"
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_more_than_one_content_length_is_refused(stack: Stack) -> None:
+    app = stack.client._transport.app  # type: ignore[attr-defined]
+    sent: list[dict[str, Any]] = []
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "https",
+        "path": f"{API}/actions",
+        "raw_path": f"{API}/actions".encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"test.example"), (b"content-length", b"4000"), (b"content-length", b"2")],
+        "client": ("127.0.0.1", 1),
+        "server": ("test.example", 443),
+    }
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await app(scope, receive, send)
+    assert sent[0]["status"] == 400
+
+
+async def test_an_unusable_forwarded_address_is_400_json(make_stack: Callable[..., Any]) -> None:
+    s = await make_stack(forwarded=True, address="203.0.113.9")
+    await s.start()
+    r = await s.post("/demo-lease", headers={"X-Forwarded-For": "not-an-ip"})
+    assert r.status_code == 400 and r.json() == {"error": "unusable_network_identity"}
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_a_storage_failure_is_503_json(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    await stack.start()
+
+    def broken(*a: object) -> None:
+        raise db.StorageError("the disk went away")
+
+    monkeypatch.setattr(stack.coordinator, "sandbox_by_session", broken)
+    r = await stack.get("/sandbox")
+    assert r.status_code == 503 and r.json()["error"] == "storage_unavailable"
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_health_checks_the_session_authority(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (await stack.client.get("/healthz")).json()["checks"]["sessions"] == "ok"
+
+    def broken(*a: object) -> None:
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(stack.authority, "validate", broken)
+    r = await stack.client.get("/healthz")
+    assert r.status_code == 503 and r.json()["checks"]["sessions"] == "unavailable"

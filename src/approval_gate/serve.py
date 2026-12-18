@@ -27,12 +27,13 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
+from types import FrameType
 
 import uvicorn
 from fastapi import FastAPI
 
-from . import ctl, procinfo, runtime, session
-from .app import Settings, create_app
+from . import config, ctl, procinfo, runtime, session
+from .app import Settings, Stopping, create_app
 from .coordinator import Coordinator
 from .health import Health
 from .supervisor import Supervisor
@@ -65,6 +66,37 @@ def activated_socket() -> int:
     for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
         os.environ.pop(name, None)
     return fd
+
+
+def bound_unix_socket(path: Path) -> int:
+    """A Unix socket bound at ``path`` with mode 0660 from creation (group: nginx). Returns a detached fd that
+    stays open for the server; a stale socket or a dangling symlink at ``path`` is replaced."""
+    if path.is_symlink() or path.exists():
+        path.unlink()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o117)
+    try:
+        sock.bind(str(path))
+    except BaseException:
+        sock.close()
+        raise
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o660)
+    return sock.detach()
+
+
+class Server(uvicorn.Server):
+    """Uvicorn's server, which also tells open event streams to end the moment a stop begins, so a stop (Ctrl-C,
+    ``systemctl stop``) never waits on a browser tab. Anything still open after the grace period is cancelled."""
+
+    def __init__(self, cfg: uvicorn.Config, stopping: Stopping) -> None:
+        super().__init__(cfg)
+        self.stopping = stopping
+
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        self.stopping.requested = True
+        super().handle_exit(sig, frame)
 
 
 def loopback(host: str) -> bool:
@@ -118,11 +150,19 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         raise SystemExit("--localhost-cookie-without-secure needs an http://localhost:<port> origin")
 
     supervisor = Supervisor()
-    coordinator = Coordinator(ns.state_dir, supervisor=supervisor)
+    # Without pidfd no worker can start: nothing tries to drain, and nothing counts that as a drain failure.
+    coordinator = Coordinator(ns.state_dir, supervisor=supervisor, workers_available=pidfd)
     supervisor.on_exit = coordinator.on_worker_exit
     coordinator.open()
     authority = session.build(ns.state_dir, origin=ns.origin, secure_cookie=not ns.localhost_cookie_without_secure)
-    health = Health(coordinator, ns.state_dir, ns.health_socket, tuple(ns.sibling), tick_interval_s=ns.self_tick or 60)
+    health = Health(
+        coordinator,
+        ns.state_dir,
+        ns.health_socket,
+        tuple(ns.sibling),
+        tick_interval_s=ns.self_tick or 60,
+        authority=authority,
+    )
 
     async def tick() -> None:
         await coordinator.tick()
@@ -130,7 +170,7 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         health.last_tick = asyncio.get_running_loop().time()
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(served: FastAPI) -> AsyncIterator[None]:
         problems = await coordinator.reconcile()
         for problem in problems:
             print(f"reconcile: {problem}", file=sys.stderr)
@@ -150,7 +190,7 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
             async def watchdog() -> None:
                 while True:
                     await asyncio.sleep(watchdog_usec / 2_000_000)
-                    _, body = health.report()
+                    _, body = await health.report()
                     if body["checks"]["storage"] == "ok":  # the watchdog proves the coordinator can still read state
                         sd_notify("WATCHDOG=1")
 
@@ -159,6 +199,7 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         try:
             yield
         finally:
+            served.state.stopping.requested = True
             sd_notify("STOPPING=1")
             for task in tasks:
                 task.cancel()
@@ -167,6 +208,7 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
                     await task
             if server is not None:
                 server.close()
+                await server.wait_closed()
             await coordinator.stop()
             authority.close()
 
@@ -183,23 +225,20 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
         date_header=False,
         access_log=False,
         log_level="info",
+        timeout_graceful_shutdown=config.SHUTDOWN_GRACE.value,
     )
     if ns.socket_activation:
         return app, uvicorn.Config(app, fd=activated_socket(), **common)  # type: ignore[arg-type]
     if ns.uds:
-        if ns.uds.exists():
-            ns.uds.unlink()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.bind(str(ns.uds))
-        os.chmod(ns.uds, 0o660)  # group (www-data, set by provisioning) is nginx; nobody else
-        return app, uvicorn.Config(app, fd=sock.fileno(), **common)  # type: ignore[arg-type]
+        # The group (www-data, set by provisioning) is nginx's; nobody else can connect.
+        return app, uvicorn.Config(app, fd=bound_unix_socket(ns.uds), **common)  # type: ignore[arg-type]
     host, _, port = ns.listen.rpartition(":")
     return app, uvicorn.Config(app, host=host, port=int(port), **common)  # type: ignore[arg-type]
 
 
 def main(argv: list[str] | None = None) -> int:
-    _, cfg = build(parse(argv))
-    uvicorn.Server(cfg).run()
+    app, cfg = build(parse(argv))
+    Server(cfg, app.state.stopping).run()
     return 0
 
 
