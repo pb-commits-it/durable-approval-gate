@@ -119,6 +119,9 @@ def write(conn: sqlite3.Connection, busy_timeout_ms: int) -> Iterator[sqlite3.Co
                 conn.execute("ROLLBACK")
         if isinstance(exc, sqlite3.OperationalError) and _is_busy(exc):
             raise LockTimeout("lock lost before commit") from exc
+        if isinstance(exc, sqlite3.DatabaseError) and not isinstance(exc, sqlite3.IntegrityError):
+            # Disk full, I/O errors, corruption: operational, whether at BEGIN, in the body or at COMMIT.
+            raise StorageError(str(exc)) from exc
         raise
 
 
@@ -136,9 +139,14 @@ def read(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         raise StorageError(str(exc)) from exc
     try:
         yield conn
+    except sqlite3.DatabaseError as exc:
+        if isinstance(exc, sqlite3.IntegrityError):
+            raise
+        raise StorageError(str(exc)) from exc
     finally:
         if conn.in_transaction:
-            conn.execute("ROLLBACK")
+            with suppress(sqlite3.Error):
+                conn.execute("ROLLBACK")
 
 
 def fetch_page(conn: sqlite3.Connection, sql: str, params: Sequence[Any], *, limit: int) -> list[sqlite3.Row]:
