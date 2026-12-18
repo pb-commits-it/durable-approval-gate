@@ -1,0 +1,59 @@
+{
+  "schema": "approval-gate.hero-path.v1",
+  "about": "The overview hero's one example run and the readouts it shows at each stage. tests/contract/test_hero_path.py replays exactly these steps against the service and checks every value here; web/test/heroPath.test.ts checks the hero shows them.",
+  "threshold_cents": 50000,
+  "setup": [
+    { "do": "start_worker" },
+    { "do": "approve", "action": "A-1035" },
+    { "do": "approve", "action": "A-1038" },
+    { "do": "reject", "action": "A-1041" }
+  ],
+  "before": {
+    "ledger": [
+      { "entry_no": 1, "action_id": "A-1033", "account_id": "ACCT-2290", "amount_cents": 4210 },
+      { "entry_no": 2, "action_id": "A-1034", "account_id": "ACCT-1186", "amount_cents": 31800 },
+      { "entry_no": 3, "action_id": "A-1036", "account_id": "ACCT-3317", "amount_cents": 7525 },
+      { "entry_no": 4, "action_id": "A-1037", "account_id": "ACCT-2290", "amount_cents": 26000 },
+      { "entry_no": 5, "action_id": "A-1040", "account_id": "ACCT-2290", "amount_cents": 8640 },
+      { "entry_no": 6, "action_id": "A-1035", "account_id": "ACCT-4471", "amount_cents": 105000 },
+      { "entry_no": 7, "action_id": "A-1038", "account_id": "ACCT-1186", "amount_cents": 64000 }
+    ],
+    "conflicts": [{ "action_id": "A-1039", "account_id": "ACCT-3317", "amount_cents": 21400 }],
+    "rejected": [{ "action_id": "A-1041", "account_id": "ACCT-1186", "amount_cents": 190000 }],
+    "waiting": [
+      { "action_id": "A-1042", "account_id": "ACCT-4471", "amount_cents": 124000 },
+      { "action_id": "A-1043", "account_id": "ACCT-3317", "amount_cents": 61250 }
+    ]
+  },
+  "credit": "A-1042",
+  "stages": [
+    {
+      "key": "hold",
+      "steps": [],
+      "expect": { "worker": "running", "queue": 2, "held": 0, "ledger_entries": 7, "ledger_total_cents": 247175, "kills": 0 }
+    },
+    {
+      "key": "kill",
+      "steps": [{ "do": "kill" }],
+      "expect": { "worker": "killed", "queue": 2, "held": 0, "ledger_entries": 7, "ledger_total_cents": 247175, "kills": 1 }
+    },
+    {
+      "key": "approve",
+      "steps": [{ "do": "approve", "action": "A-1042" }],
+      "expect": { "worker": "killed", "queue": 1, "held": 1, "ledger_entries": 7, "ledger_total_cents": 247175, "kills": 1 }
+    },
+    {
+      "key": "restart",
+      "steps": [{ "do": "restart" }],
+      "expect": {
+        "worker": "running",
+        "queue": 1,
+        "held": 0,
+        "ledger_entries": 8,
+        "ledger_total_cents": 371175,
+        "kills": 1,
+        "posted": { "entry_no": 8, "action_id": "A-1042", "account_id": "ACCT-4471", "amount_cents": 124000 }
+      }
+    }
+  ]
+}

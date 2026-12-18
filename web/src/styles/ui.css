@@ -1,0 +1,573 @@
+/* ---- type helpers ---- */
+.eyebrow {
+  color: var(--ck-steel);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+body.hub .eyebrow {
+  color: var(--f-graphite);
+}
+.small {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ck-steel);
+}
+body.hub .small {
+  color: var(--f-graphite);
+}
+
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 2px solid var(--ck-ink);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ck-ink);
+  font: 600 15px/1 var(--font-a-text);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    transform 0.1s ease;
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-ink {
+  background: var(--ck-ink);
+  color: var(--ck-paper);
+}
+.btn-ink:hover:not(:disabled) {
+  background: var(--ck-green);
+  border-color: var(--ck-green);
+}
+.btn-green {
+  background: var(--ck-green);
+  border-color: var(--ck-green);
+  color: #fff;
+}
+.btn-green:hover {
+  background: #163a2d;
+}
+/* Drawn rather than set: none of the subset faces carries an arrow glyph. */
+.arrow,
+.btn-green::after,
+.btn-ink[type='submit']::after,
+.btn-stop::after,
+.btn-paper::after,
+.link-arrow::after {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 0.9em;
+  height: 0.6em;
+  background: currentColor;
+  clip-path: polygon(0 40%, 58% 40%, 58% 4%, 100% 50%, 58% 96%, 58% 60%, 0 60%);
+}
+.arrow {
+  margin: 0 0.4em;
+}
+.btn-stop {
+  background: var(--ck-stop);
+  border-color: var(--ck-stop);
+  color: #fff;
+}
+.btn-stop:hover {
+  background: #a92216;
+}
+.btn-line:hover:not(:disabled) {
+  background: rgba(21, 26, 24, 0.06);
+}
+.btn-paper {
+  background: var(--ck-paper);
+  border-color: var(--ck-paper);
+  color: var(--ck-ink);
+}
+.btn-paper:hover {
+  background: #fff;
+  border-color: #fff;
+}
+.btn-ghost {
+  border-color: var(--ck-paper);
+  color: var(--ck-paper);
+}
+.btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.btn-sm {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.link-arrow {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 2px;
+}
+
+/* ---- technical detail: implementation notes behind a disclosure ---- */
+.tech > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.tech > summary::-webkit-details-marker {
+  display: none;
+}
+.tech > summary::before {
+  content: '';
+  display: inline-block;
+  margin-right: 7px;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+.tech[open] > summary::before {
+  transform: rotate(90deg);
+}
+.tech-k {
+  color: var(--ck-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tech-p {
+  margin-top: 6px;
+  max-width: 40em;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #2b322f;
+}
+
+/* ---- section heads: catalogue section tabs ---- */
+.sec-head {
+  display: grid;
+  row-gap: 12px;
+  margin-bottom: 36px;
+}
+.sec-h {
+  font: 860 60px/0.95 var(--font-a-display);
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+}
+.sec-sub {
+  max-width: 40em;
+  color: var(--ck-steel);
+  font-size: 19px;
+}
+
+/* ---- the simulation plate ---- */
+.sim-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 5px;
+  border: 1.5px solid var(--ck-ink);
+  background: var(--ck-paper-2);
+  color: var(--ck-ink);
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sim-plate-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ck-ok);
+}
+
+/* ---- machine overlay: callouts, balloons, token tags ---- */
+.callout {
+  width: 0;
+  height: 0;
+}
+.callout::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ck-ink);
+  box-shadow: 0 0 0 2px var(--ck-paper);
+}
+.callout::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 26px;
+  height: calc(34px + var(--rise, 0px));
+  border-left: 1.5px solid var(--ck-ink);
+  border-top: 1.5px solid var(--ck-ink);
+  transform-origin: 0 100%;
+}
+.callout-body {
+  position: absolute;
+  left: 26px;
+  bottom: calc(22px + var(--rise, 0px));
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px 6px 34px;
+  min-width: 150px;
+  background: var(--ck-paper-2);
+  border: 1.5px solid var(--ck-ink);
+  white-space: nowrap;
+}
+.callout .balloon {
+  position: absolute;
+  left: 26px;
+  bottom: calc(22px + var(--rise, 0px));
+  z-index: 1;
+  translate: -45% 30%;
+}
+.callout-k {
+  font: 500 10.5px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ck-steel);
+}
+.callout-v {
+  font: 600 13px/1.2 var(--font-mono);
+  color: var(--ck-ink);
+}
+.callout-left::after {
+  left: auto;
+  right: 0;
+  border-left: 0;
+  border-right: 1.5px solid var(--ck-ink);
+}
+.callout-left .callout-body {
+  left: auto;
+  right: 26px;
+}
+.callout-left .balloon {
+  left: auto;
+  right: 26px;
+  translate: 45% 30%;
+}
+.callout-up::after {
+  height: 64px;
+}
+.callout-up .callout-body,
+.callout-up .balloon {
+  bottom: 52px;
+}
+.callout-short {
+  min-width: 0;
+  padding: 5px 9px 5px 30px;
+}
+.callout-short .callout-v {
+  font: 700 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.callout-left .callout-short {
+  padding: 5px 30px 5px 9px;
+}
+.callout.is-dead .callout-body {
+  border-color: var(--ck-stop);
+  box-shadow: inset 4px 0 0 var(--ck-stop);
+}
+.callout.is-dead .callout-v {
+  color: var(--ck-stop-ink);
+}
+.callout-worker .callout-body {
+  padding-left: 12px;
+}
+/* sides chosen by the overlay's label separation (Machine.tsx), which also sets --rise */
+.callout[data-place^='l']::after {
+  left: auto;
+  right: 0;
+  border-left: 0;
+  border-right: 1.5px solid var(--ck-ink);
+}
+.callout[data-place^='l'] .callout-body {
+  left: auto;
+  right: 26px;
+}
+.callout[data-place^='l'] .balloon {
+  left: auto;
+  right: 26px;
+  translate: 45% 30%;
+}
+.callout[data-place^='l'] .callout-short {
+  padding: 5px 30px 5px 9px;
+}
+/* r undoes callout-left when the separation moves a left-hand callout to the right */
+.callout[data-place^='r']::after {
+  left: 0;
+  right: auto;
+  border-left: 1.5px solid var(--ck-ink);
+  border-right: 0;
+}
+.callout[data-place^='r'] .callout-body,
+.callout[data-place^='r'] .balloon {
+  left: 26px;
+  right: auto;
+}
+.callout[data-place^='r'] .balloon {
+  translate: -45% 30%;
+}
+.callout[data-place^='r'] .callout-short {
+  padding: 5px 9px 5px 30px;
+}
+
+.balloon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--ck-ink);
+  border-radius: 50%;
+  background: var(--ck-paper);
+  color: var(--ck-ink);
+  font: 800 15px/1 var(--font-a-display);
+}
+
+.tok {
+  translate: -50% calc(-100% - 6px - var(--lift, 0px));
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 4px 8px 4px 16px;
+  border: 1.5px solid var(--ck-ink);
+  border-radius: 2px 7px 7px 2px;
+  white-space: nowrap;
+  font: 500 10.5px/1.15 var(--font-mono);
+  position: absolute;
+}
+.tok::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--ck-paper);
+  box-shadow: 0 0 0 1.5px var(--ck-ink);
+}
+/* a tag raised above its neighbour keeps a leader down to its token */
+.tok::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: var(--lift, 0px);
+  border-left: 1.5px solid var(--ck-ink);
+}
+.tok-id {
+  font-weight: 600;
+}
+.tok-amt {
+  font-size: 12px;
+  font-weight: 600;
+}
+.tok-wait {
+  background: var(--ck-hold);
+  color: var(--ck-ink);
+}
+.tok-held {
+  background: var(--ck-green);
+  color: #fff;
+  border-color: #0f2a20;
+}
+.tok-rolled {
+  box-shadow: 0 0 0 2.5px var(--ck-stop);
+}
+
+.bln {
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--ck-ink);
+  border-radius: 50%;
+  background: var(--ck-paper-2);
+  color: var(--ck-ink);
+  font: 800 17px/1 var(--font-a-display);
+  transition:
+    width 0.25s ease,
+    height 0.25s ease,
+    background-color 0.25s ease;
+}
+.bln.is-on {
+  width: 42px;
+  height: 42px;
+  font-size: 23px;
+  background: var(--ck-ink);
+  color: var(--ck-paper);
+  box-shadow: 0 0 0 4px var(--ck-paper), 0 0 0 5.5px var(--ck-ink);
+}
+.write-commit {
+  background: var(--ck-ink);
+  color: #b9f5cf;
+  font-weight: 600;
+}
+.write-label {
+  translate: 16px -50%;
+  padding: 3px 7px;
+  border: 1.5px solid var(--ck-ink);
+  background: var(--ck-paper-2);
+  color: var(--ck-ink);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* ---- chips ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid var(--ck-ink);
+  border-radius: 18px;
+  background: var(--ck-paper-2);
+  font: 600 14px/1 var(--font-a-text);
+  white-space: nowrap;
+}
+.chip:hover {
+  background: #fff;
+}
+.chip-amt {
+  font-size: 11.5px;
+  color: var(--ck-steel);
+}
+
+.rec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ck-steel);
+}
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--ck-steel);
+}
+
+.lamp {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--ck-ink);
+  background: #8f9893;
+}
+.lamp-running {
+  background: var(--ck-ok);
+  box-shadow: 0 0 0 3px rgba(47, 154, 95, 0.25);
+}
+.lamp-dead {
+  background: var(--ck-stop);
+  box-shadow: 0 0 0 3px rgba(201, 42, 28, 0.22);
+}
+.lamp-starting {
+  background: var(--ck-ok);
+  animation: blink 0.5s steps(2, end) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ---- phone ---- */
+@media (max-width: 899px) {
+  .sec-head {
+    row-gap: 10px;
+    margin-bottom: 24px;
+  }
+  .sec-h {
+    font-size: 40px;
+  }
+  .sec-sub {
+    font-size: 17px;
+  }
+  .callout-body {
+    min-width: 0;
+    padding: 4px 7px 4px 28px;
+  }
+  .callout-k {
+    font-size: 9.5px;
+  }
+  .callout-v {
+    font-size: 11.5px;
+  }
+  .callout .balloon {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .callout::after {
+    width: 16px;
+    height: calc(24px + var(--rise, 0px));
+  }
+  .callout-body,
+  .callout .balloon {
+    left: 16px;
+    bottom: calc(16px + var(--rise, 0px));
+  }
+  .callout-left .callout-body,
+  .callout-left .balloon {
+    right: 16px;
+  }
+  .callout[data-place^='l'] .callout-body,
+  .callout[data-place^='l'] .balloon {
+    right: 16px;
+  }
+  .callout[data-place^='r'] .callout-body,
+  .callout[data-place^='r'] .balloon {
+    left: 16px;
+  }
+
+  .tok {
+    padding: 3px 6px 3px 14px;
+    font-size: 9.5px;
+  }
+  .bln {
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+  }
+  .bln.is-on {
+    width: 32px;
+    height: 32px;
+    font-size: 18px;
+  }
+  .write-label {
+    font-size: 9.5px;
+    translate: 10px -50%;
+  }
+}
+
+/* A settlement on its way through the press: drawn after its receipt exists, tagged with that receipt. */
+.tok-conflict {
+  background: var(--ck-stop);
+  color: #fff;
+  border-color: #5a120b;
+}

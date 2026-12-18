@@ -10,6 +10,7 @@ That is the whole demo. Cotter & Key, a fictional parts distributor, has a suppo
 
 In development, built in reviewed slices. Nothing is deployed and nothing is live on the internet.
 
+- **Built so far:** the toolchain and runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor and worker, closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, the console (`web/`, [ADR 0018](docs/adr/0018-console-on-the-real-api.md)), whose first view is the static seed and which, after Start the demo, shows only what the API and the event stream report, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step).
 - **Kill-test results are to be measured.** The matrix (`tests/killtest/`) needs Linux pidfds, so it runs in GitHub Actions, on every pull request and every push to `main`. The proof counts only the receipts of push runs on `main` (ADR 0016) and shows "to be measured" until those receipts are in `proof/receipts/`.
 - **The agent's proposals are example proposals,** fixed and written for this demo. No model runs anywhere in it. Real recordings come later as recorded-run bundles, and the labels change because the data changes.
 
@@ -80,6 +81,12 @@ uv run --locked ruff check . && uv run --locked mypy && uv run --locked pytest
 scripts/walkthrough.sh                             # a local run, loopback only; docs/walkthrough.md
 ```
 
+The console's checks (Node 24.8.0) are in [`web/README.md`](web/README.md):
+
+```sh
+cd web && npm ci --ignore-scripts && npm run lint && npm run typecheck && npm test && npm run build
+```
+
 Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check.
 
 On Linux the local run uses the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
@@ -90,4 +97,4 @@ On Linux the local run uses the real pidfd supervisor. On macOS the service runs
 
 ## Licence
 
-The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.
+The code is MIT-licensed (`LICENSE`). The vendored fonts in `web/src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1, with the licence texts beside them in `fonts/licenses/`.
