@@ -390,9 +390,6 @@ body.hub .small {
   color: #fff;
   border-color: #0f2a20;
 }
-.tok-rolled {
-  box-shadow: 0 0 0 2.5px var(--ck-stop);
-}
 
 .bln {
   translate: -50% -50%;
