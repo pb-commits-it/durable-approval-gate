@@ -19,6 +19,7 @@ The coordinator's supervisor is the only thing that spawns, signals or reaps wor
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import secrets
 import signal
@@ -95,6 +96,8 @@ class Child:
     exited: asyncio.Future[WorkerExit]
     why: str = "exited"
     started_at: str = field(default_factory=utc_now)
+    reaped: bool = False
+    """Set the moment the exit is reaped; from then on the pidfd is closed and this child is never signalled."""
 
 
 class Slots:
@@ -153,7 +156,8 @@ class Supervisor:
     # ---- queries ----------------------------------------------------------------------------------------------
 
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Child | None:
-        return self.registry.get((sandbox_id, generation, kind))
+        child = self.registry.get((sandbox_id, generation, kind))
+        return None if child is None or child.reaped else child
 
     def children(self) -> list[Child]:
         return list(self.registry.values())
@@ -182,20 +186,17 @@ class Supervisor:
             pidfd = os.pidfd_open(popen.pid)
         except OSError:
             # Without a pidfd this child may never be signalled (D5). Closing stdin makes it exit before it does
-            # any work; reap it through the direct child handle, which belongs to this exact child.
+            # any work; it is reaped through the direct child handle, which belongs to this exact child.
             assert popen.stdin is not None
             popen.stdin.close()
-            popen.wait()
+            await asyncio.to_thread(popen.wait)
             raise
         try:
             self.containment.place(popen.pid, instance_id)  # before the worker gets its start line
             ticks = procinfo.start_ticks(popen.pid)
             run_id = await asyncio.to_thread(self._record_start, ledger_path, instance_id, popen.pid, ticks)
         except BaseException:
-            signal.pidfd_send_signal(pidfd, signal.SIGKILL)
-            os.waitid(os.P_PIDFD, pidfd, os.WEXITED)
-            popen.returncode = -signal.SIGKILL
-            os.close(pidfd)
+            await asyncio.to_thread(self._abort, popen, pidfd)
             self.containment.remove(instance_id)
             raise
         loop = asyncio.get_running_loop()
@@ -216,6 +217,18 @@ class Supervisor:
         loop.add_reader(pidfd, self._on_readable, child)
         self._send(child, f"{run_id}\n")
         return child
+
+    @staticmethod
+    def _abort(popen: subprocess.Popen[bytes], pidfd: int) -> None:
+        """Undo a spawn that failed before the handshake: kill and reap that exact child through its pidfd."""
+        if popen.stdin is not None:
+            popen.stdin.close()
+        with contextlib.suppress(ProcessLookupError):  # already exited: it is still reaped below
+            signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+        info = os.waitid(os.P_PIDFD, pidfd, os.WEXITED)  # blocking: this exact child is dead or dying
+        assert info is not None  # without WNOHANG, waitid returns only after the exit
+        popen.returncode = -info.si_status if info.si_code in (os.CLD_KILLED, os.CLD_DUMPED) else info.si_status
+        os.close(pidfd)
 
     @staticmethod
     def _record_start(path: Path, instance_id: str, pid: int, ticks: int) -> int:
@@ -244,7 +257,7 @@ class Supervisor:
     def _on_readable(self, child: Child) -> None:
         loop = asyncio.get_running_loop()
         loop.remove_reader(child.pidfd)
-        info = os.waitid(os.P_PIDFD, child.pidfd, os.WEXITED)
+        info = os.waitid(os.P_PIDFD, child.pidfd, os.WEXITED | os.WNOHANG)
         if info is None:  # not ready after all; keep watching
             loop.add_reader(child.pidfd, self._on_readable, child)
             return
@@ -254,7 +267,9 @@ class Supervisor:
         child.popen.returncode = -sig if sig is not None else code
         if child.popen.stdin is not None:
             child.popen.stdin.close()
-        os.close(child.pidfd)
+        child.reaped = True  # before the close: nothing may signal this pidfd number again
+        fd, child.pidfd = child.pidfd, -1
+        os.close(fd)
         task = loop.create_task(self._finish(child, sig, code))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -302,8 +317,15 @@ class Supervisor:
         if child is None or child.exited.done():
             raise NoLiveWorker(f"no live {kind} worker for {sandbox_id} generation {generation}")
         child.why = why
-        signal.pidfd_send_signal(child.pidfd, signal.SIGKILL)
+        self._signal(child)
         return await self.wait_exit(child)
+
+    @staticmethod
+    def _signal(child: Child) -> None:
+        if child.reaped:
+            return
+        with contextlib.suppress(ProcessLookupError):  # exited on its own; reaped through the same pidfd
+            signal.pidfd_send_signal(child.pidfd, signal.SIGKILL)
 
     async def wait_exit(self, child: Child, timeout_ms: int | None = None) -> WorkerExit:
         timeout = (timeout_ms if timeout_ms is not None else self.exit_timeout_ms) / 1000
@@ -317,6 +339,7 @@ class Supervisor:
         for child in list(self.registry.values()):
             if not child.exited.done():
                 child.why = "coordinator stopping"
-                signal.pidfd_send_signal(child.pidfd, signal.SIGKILL)
+                self._signal(child)
+        timeout = max(self.exit_timeout_ms, config.EXIT_OBSERVE_TIMEOUT.value)
         for child in list(self.registry.values()):
-            await self.wait_exit(child)
+            await self.wait_exit(child, timeout)
