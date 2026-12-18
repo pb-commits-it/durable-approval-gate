@@ -478,4 +478,60 @@ async def test_without_pidfd_a_drain_opens_the_breaker_and_keeps_the_work(tmp_pa
     with c.open_ledger(s.sandbox_id, 1) as led:
         assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
         assert led.meta().admission_closed  # closure step 1 committed; the drain waits for a worker
+
+
+async def test_a_queued_lease_whose_sandbox_began_closing_is_not_started(tmp_path: Path) -> None:
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup)
+    sup.on_exit = c.on_worker_exit
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    await asyncio.gather(c.wait_closure(a.sandbox_id), c.wait_closure(b.sandbox_id))
+    await c.start_demo(a)
+    lease, worker = await c.start_demo(b)
+    assert lease.state == "queued" and worker is None
+    real_spawn = sup.spawn
+
+    async def spawn_then_close(*args: object) -> object:
+        child = await real_spawn(*args)  # type: ignore[arg-type]
+        with c._write() as w:
+            w.execute("UPDATE sandbox SET status = 'closing' WHERE sandbox_id = ?", (b.sandbox_id,))
+        return child
+
+    sup.spawn = spawn_then_close  # type: ignore[method-assign,assignment]
+    await c.kill(a)  # frees the slot; promotion starts b's worker, then sees b closing and withdraws it
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert sup.live(b.sandbox_id, 1, "demo") is None
+    assert c.lease(b.sandbox_id).state == "queued"  # type: ignore[union-attr]
+    await c.stop()
+
+
+async def test_one_broken_queued_sandbox_does_not_block_the_next(tmp_path: Path) -> None:
+    from approval_gate import db
+
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup)
+    sup.on_exit = c.on_worker_exit
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    d, _ = await c.create_sandbox("d")
+    for s in (a, b, d):
+        await c.wait_closure(s.sandbox_id)
+    await c.start_demo(a)
+    await c.start_demo(b)
+    await c.start_demo(d)
+    real_spawn = sup.spawn
+
+    async def broken_for_b(sandbox_id: str, *args: object) -> object:
+        if sandbox_id == b.sandbox_id:
+            raise db.StorageError("unreadable")
+        return await real_spawn(sandbox_id, *args)  # type: ignore[arg-type]
+
+    sup.spawn = broken_for_b  # type: ignore[method-assign,assignment]
+    await c.kill(a)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert sup.live(d.sandbox_id, 1, "demo") is not None
+    assert any(x["kind"] == "promotion_failed" for x in c.alarms)
     await c.stop()

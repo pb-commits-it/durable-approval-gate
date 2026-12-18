@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import os
 import signal
 import sys
@@ -157,3 +158,93 @@ def test_start_ticks_parsing_handles_odd_command_names(tmp_path: Path) -> None:
     (tmp_path / "4242").mkdir()
     (tmp_path / "4242" / "stat").write_text(stat)
     assert procinfo.start_ticks(4242, proc=tmp_path) == 987654
+
+
+def dummy_child(key: tuple[str, int, str], loop: asyncio.AbstractEventLoop) -> supervisor.Child:
+    return supervisor.Child(
+        sandbox_id=key[0],
+        generation=key[1],
+        kind=key[2],  # type: ignore[arg-type]
+        instance_id="w-x",
+        pid=1,
+        start_ticks=1,
+        pidfd=-1,
+        worker_run_id=1,
+        ledger_path=Path("x"),
+        popen=None,  # type: ignore[arg-type]
+        exited=loop.create_future(),
+        reaped=True,
+    )
+
+
+async def test_a_second_spawn_of_the_same_key_is_refused_while_the_first_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(procinfo, "require_pidfd", lambda: None)
+    sup = Supervisor(demo_slots=4)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_spawn(*args: object) -> object:
+        started.set()
+        await release.wait()
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(sup, "_spawn", slow_spawn)
+    first = asyncio.create_task(sup.spawn("s", 1, "demo", Path("x")))
+    await started.wait()
+    assert sup.starting("s", 1, "demo")
+    with pytest.raises(supervisor.SupervisorError, match="starting"):
+        await sup.spawn("s", 1, "demo", Path("x"))
+    release.set()
+    with pytest.raises(RuntimeError):
+        await first
+    assert not sup.starting("s", 1, "demo") and sup.slots.used["demo"] == 0
+
+
+async def test_finish_never_unregisters_another_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    sup = Supervisor()
+    monkeypatch.setattr(Supervisor, "_record_exit", staticmethod(lambda child, exit_: None))
+    loop = asyncio.get_running_loop()
+    old, new = dummy_child(("s", 1, "demo"), loop), dummy_child(("s", 1, "demo"), loop)
+    sup.slots.acquire("demo")
+    sup.slots.acquire("demo")
+    sup.registry[("s", 1, "demo")] = new
+    await sup._finish(old, 9, None)
+    assert sup.registry[("s", 1, "demo")] is new and old.exited.done()
+
+
+async def test_no_exit_callback_runs_while_stopping(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    async def on_exit(child: object, exit_: object) -> None:
+        calls.append("called")
+
+    sup = Supervisor(on_exit=on_exit)
+    monkeypatch.setattr(Supervisor, "_record_exit", staticmethod(lambda child, exit_: None))
+    loop = asyncio.get_running_loop()
+    child = dummy_child(("s", 1, "demo"), loop)
+    sup.slots.acquire("demo")
+    sup.registry[("s", 1, "demo")] = child
+    sup._stopping = True
+    await sup._finish(child, 9, None)
+    assert calls == []
+    monkeypatch.setattr(procinfo, "require_pidfd", lambda: None)
+    with pytest.raises(supervisor.SupervisorError, match="stopping"):
+        await sup.spawn("s", 2, "demo", Path("x"))
+
+
+async def test_a_failed_exit_record_still_releases_the_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from approval_gate import db
+
+    def boom(child: object, exit_: object) -> None:
+        raise db.StorageError("disk full")
+
+    sup = Supervisor()
+    monkeypatch.setattr(Supervisor, "_record_exit", staticmethod(boom))
+    loop = asyncio.get_running_loop()
+    child = dummy_child(("s", 1, "demo"), loop)
+    sup.slots.acquire("demo")
+    sup.registry[("s", 1, "demo")] = child
+    await sup._finish(child, 9, None)
+    assert sup.slots.used["demo"] == 0 and child.exited.done() and not sup.registry

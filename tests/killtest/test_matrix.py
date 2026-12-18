@@ -31,6 +31,7 @@ def sup(c: Coordinator) -> Supervisor:
 async def ready_demo(h: Harness, c: Coordinator, session: str = "visitor") -> Sandbox:
     """A sandbox whose seed approvals are already settled, with a running (unpaused) demo worker."""
     s, _ = await c.create_sandbox(session)
+    await c.wait_closure(s.sandbox_id)  # the seed's recovery drain has finished and exited
     await c.start_demo(s)
     await until(lambda: approved_left(c, s) == 0, what="seed approvals to settle")
     return s
@@ -160,6 +161,7 @@ async def test_k5_coordinator_restart(harness: Harness) -> None:
 async def test_r1_two_workers(harness: Harness) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
+    await c.wait_closure(s.sandbox_id)
     for _ in range(5):
         harness.approve(c, s)
     _, drain = await asyncio.gather(
@@ -367,6 +369,7 @@ async def test_n2_exit_not_observed(harness: Harness) -> None:
 async def test_n3_pidfd_unavailable(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
     c = harness.coordinator()
     s, _ = await c.create_sandbox("visitor")
+    await c.wait_closure(s.sandbox_id)
     monkeypatch.delattr(os, "pidfd_open")
     with pytest.raises(PidfdUnavailable):
         await c.start_demo(s)
@@ -456,6 +459,7 @@ async def test_l4_wedged_sandbox(harness: Harness) -> None:
     c = harness.coordinator()
     bad, _ = await c.create_sandbox("bad")
     good, _ = await c.create_sandbox("good")
+    await asyncio.gather(c.wait_closure(bad.sandbox_id), c.wait_closure(good.sandbox_id))
     harness.fail_file.write_text(f"{bad.sandbox_id}_\n")
     harness.approve(c, bad)
     harness.approve(c, good)
