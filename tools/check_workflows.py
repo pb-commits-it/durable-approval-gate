@@ -71,9 +71,7 @@ def _check_uses(ref: Any, path: Path, root: Path, seen: set[Path]) -> list[str]:
         return check(target, root, seen)
     if ref.startswith("docker://"):
         return (
-            []
-            if DIGEST.fullmatch(ref[len("docker://") :])
-            else [f"{path}: docker image not pinned by digest: {ref}"]
+            [] if DIGEST.fullmatch(ref[len("docker://") :]) else [f"{path}: docker image not pinned by digest: {ref}"]
         )
     if not PINNED.fullmatch(ref):
         return [f"{path}: action not pinned to a 40-hex commit SHA: {ref}"]
@@ -164,9 +162,7 @@ def check(path: Path, root: Path | None = None, seen: set[Path] | None = None) -
         if runs.get("using") == "docker":
             image = runs.get("image")
             if not (isinstance(image, str) and (image == "Dockerfile" or image.startswith("docker://"))):
-                problems.append(
-                    f"{path}: docker action image must be a local Dockerfile or a digest-pinned image"
-                )
+                problems.append(f"{path}: docker action image must be a local Dockerfile or a digest-pinned image")
             elif image.startswith("docker://") and not DIGEST.fullmatch(image[len("docker://") :]):
                 problems.append(f"{path}: docker action image not pinned by digest: {image}")
         for _, ref in _walk_uses(runs.get("steps", []), str(path)):
@@ -186,9 +182,7 @@ def check(path: Path, root: Path | None = None, seen: set[Path] | None = None) -
 
 def default_files(root: Path) -> list[Path]:
     files = sorted((root / ".github/workflows").glob("*.y*ml"))
-    files += sorted(
-        p for p in root.rglob("action.y*ml") if ".git" not in p.parts and "node_modules" not in p.parts
-    )
+    files += sorted(p for p in root.rglob("action.y*ml") if ".git" not in p.parts and "node_modules" not in p.parts)
     return files
 
 

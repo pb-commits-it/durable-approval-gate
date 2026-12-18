@@ -110,9 +110,7 @@ def test_each_rule_fails_its_bad_case(tmp_path: Path, change: Change, expected: 
 
 
 def test_digest_pinned_containers_pass(tmp_path: Path) -> None:
-    text = job_line(f"    container: node@{DIGEST}\n    services:\n      db:\n        image: pg@{DIGEST}\n")(
-        GOOD
-    )
+    text = job_line(f"    container: node@{DIGEST}\n    services:\n      db:\n        image: pg@{DIGEST}\n")(GOOD)
     assert problems(tmp_path, text) == []
 
 
