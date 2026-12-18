@@ -261,3 +261,52 @@ def test_every_table_is_strict(tmp_path: Path) -> None:
     assert all(r["sql"].rstrip().endswith("STRICT") for r in tables), [r["name"] for r in tables]
     with pytest.raises(sqlite3.IntegrityError):
         led.conn.execute("UPDATE order_line SET invoiced_cents = 'lots' WHERE line_id = 'L-1'")
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        (
+            "REPLACE INTO meta (id, sandbox_id, generation, schema_major, policy_version, threshold_cents,"
+            " visitor_deadline, admission_closed) VALUES (1, 'sbx-test', 1, 1, 'v1', 50000, '2999', 0)",
+            "meta_is_permanent",
+        ),
+        (
+            "INSERT OR REPLACE INTO event (seq, at, kind, detail) VALUES (1, 'y', 'forged', '{}')",
+            "event_is_append_only",
+        ),
+    ],
+)
+def test_replace_cannot_reopen_a_generation_or_overwrite_events(led: Ledger, sql: str, message: str) -> None:
+    led.close_admission(closure_id="c1", reason="reset", now=T0)
+    raises(led, sql, (), message)
+    assert led.meta().admission_closed and led.meta().closure_id == "c1"
+
+
+def test_replace_cannot_overwrite_a_ledger_entry_or_receipt(led: Ledger) -> None:
+    aid = settled(led)
+    raises(
+        led,
+        "REPLACE INTO ledger_entry (entry_no, action_id, account_id, line_id, amount_cents, created_at)"
+        " VALUES (1, ?, 'ACCT-1', 'L-1', 60000, 'TAMPERED')",
+        (aid,),
+        "ledger_is_append_only",
+    )
+    raises(
+        led,
+        "REPLACE INTO receipt (action_id, settlement_status, reason, worker_run_id, settled_at)"
+        " VALUES (?, 'applied', NULL, 1, 'TAMPERED')",
+        (aid,),
+        "receipt_is_append_only|receipt_needs_approved_action",  # refused either way
+    )
+
+
+def test_a_reservation_on_another_accounts_line_is_refused(led: Ledger, monkeypatch: pytest.MonkeyPatch) -> None:
+    a, _ = led.propose(proposal(1, line="L-2", amount=50_000, account="ACCT-2"), now=T0)
+    monkeypatch.setattr(Ledger, "_refusal", lambda self, action: None)
+    d = led.approve(a.action_id, generation=1, payload_digest=a.payload_digest, now=T0)
+    assert d.outcome == "refused" and d.action.reason == "line_not_on_account"
+
+
+def test_meta_closure_fields_come_with_admission_closed(led: Ledger) -> None:
+    raises(led, "UPDATE meta SET closure_id = 'x'", (), "CHECK constraint failed")

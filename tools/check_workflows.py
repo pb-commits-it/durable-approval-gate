@@ -1,23 +1,23 @@
-"""Fail when a GitHub Actions workflow breaks this repository's CI rules (architecture section 9, ADR 009).
+"""Fail when a GitHub Actions workflow or action breaks this repository's CI rules (architecture §9, ADR 009).
 
 Every rule fails closed: anything the checker can't positively accept is a violation.
 
+- Files are parsed strictly: YAML 1.2 booleans only (``true``/``false``; ``on``, ``yes``, ``no`` and ``off``
+  stay strings), string mapping keys only, and no duplicate or merge (``<<``) keys.
 - Every ``uses:`` is a string. Remote actions and reusable workflows are pinned to a full 40-hex commit
-  SHA; ``docker://`` images are pinned by ``sha256`` digest; local ``./`` references must exist in the
-  repository and are checked recursively (composite actions' steps and local reusable workflows), so
-  nesting can't hide a reference.
-- Job ``container:`` and ``services:`` images are pinned by ``sha256`` digest.
-- Triggers come from an allowlist (``pull_request``, ``push``, ``workflow_dispatch``). A missing or
-  ambiguous ``on`` (both the quoted ``"on"`` key and YAML 1.1's bare ``on``, which parses as ``True``)
-  is a violation.
+  SHA; ``docker://`` images are pinned by ``sha256`` digest. Local ``./`` references must exist in the
+  repository and are checked as what the caller expects: a job-level ``uses`` names a workflow, a
+  step-level ``uses`` names an action. Cycles fail.
+- Actions use ``composite``, ``docker`` (a digest-pinned image, never a local Dockerfile), ``node20`` or
+  ``node24``, and a composite action's ``steps`` is a list of mappings.
+- Job ``container:`` and ``services:`` images are pinned by digest; ``null`` is not accepted.
+- Triggers come from an allowlist (``pull_request``, ``push``, ``workflow_dispatch``); exactly one ``on``.
 - The top-level ``permissions`` is exactly ``contents: read``. A job may only narrow it: a mapping whose
-  values are ``read`` or ``none``. ``read-all``, ``write-all``, ``write`` and any other form are
-  violations.
-- A job that runs steps has ``runs-on`` set to one string from the GitHub-hosted allowlist. A job that
-  calls a reusable workflow has a valid ``uses`` string and no ``runs-on`` or ``steps``.
-- No secret other than ``GITHUB_TOKEN`` is reachable: any other mention of the ``secrets`` context (dot
-  or bracket access, ``toJSON(secrets)``, ``secrets: inherit`` or a ``secrets:`` mapping) is a
-  violation.
+  only key is ``contents`` and whose value is ``read`` or ``none``.
+- A job that runs steps has ``runs-on`` set to one string from the GitHub-hosted allowlist and a list of
+  step mappings. A job that calls a reusable workflow has a valid ``uses`` and no ``runs-on`` or ``steps``.
+- No secret other than ``GITHUB_TOKEN`` is reachable: any other mention of the ``secrets`` context, in the
+  raw text or in any decoded key or value (escapes included), and any ``secrets:`` on a job, is a violation.
 
 Usage: ``python -m tools.check_workflows [files...]``. With no files, it checks every workflow under
 ``.github/workflows`` and every ``action.yml``/``action.yaml`` in the repository. Exits 1 and names each
@@ -30,159 +30,227 @@ import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
+from yaml.constructor import ConstructorError
+from yaml.nodes import MappingNode, Node
 
 PINNED = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}")
 DIGEST = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 HOSTED = frozenset({"ubuntu-22.04", "ubuntu-24.04"})
 TRIGGERS = frozenset({"pull_request", "push", "workflow_dispatch"})
+ACTION_RUNTIMES = frozenset({"composite", "docker", "node20", "node24"})
 SECRETS_WORD = re.compile(r"\bsecrets\b", re.IGNORECASE)
 TOKEN_ONLY = re.compile(r"\bsecrets\.GITHUB_TOKEN\b", re.IGNORECASE)
+SKIP_DIRS = frozenset({".git", "node_modules", ".venv"})
+
+Kind = Literal["workflow", "action"]
 
 
-def _walk_uses(node: Any, where: str) -> Iterator[tuple[str, Any]]:
-    if isinstance(node, dict):
+class StrictLoader(yaml.SafeLoader):
+    """SafeLoader with YAML 1.2 booleans, string keys only, and no duplicate or merge keys."""
+
+
+StrictLoader.yaml_implicit_resolvers = {
+    first: [(tag, rx) for tag, rx in resolvers if tag != "tag:yaml.org,2002:bool"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+StrictLoader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|false)$"), list("tf"))
+
+
+def _strict_mapping(loader: yaml.SafeLoader, node: Node, deep: bool = False) -> dict[Any, Any]:
+    if not isinstance(node, MappingNode):
+        raise ConstructorError(None, None, "expected a mapping", node.start_mark)
+    seen: set[str] = set()
+    for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            raise ConstructorError(None, None, "merge keys are not allowed", key_node.start_mark)
+        key = loader.construct_object(key_node, deep=deep)
+        if not isinstance(key, str):
+            raise ConstructorError(None, None, f"mapping key {key!r} is not a string", key_node.start_mark)
+        if key in seen:
+            raise ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping)
+
+
+def load(text: str) -> Any:
+    return yaml.load(text, Loader=StrictLoader)  # StrictLoader is a SafeLoader subclass
+
+
+def _strings(node: Any) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
         for key, value in node.items():
-            if key == "uses":
-                yield where, value
-            else:
-                yield from _walk_uses(value, where)
+            yield from _strings(key)
+            yield from _strings(value)
     elif isinstance(node, list):
         for item in node:
-            yield from _walk_uses(item, where)
+            yield from _strings(item)
 
 
-def _check_uses(ref: Any, path: Path, root: Path, seen: set[Path]) -> list[str]:
-    if not isinstance(ref, str):
-        return [f"{path}: 'uses' is not a string: {ref!r}"]
-    if ref.startswith("./"):
-        target = (root / ref[2:]).resolve()
-        if root.resolve() not in target.parents and target != root.resolve():
-            return [f"{path}: local reference leaves the repository: {ref}"]
-        if target.is_dir():
-            files = [target / n for n in ("action.yml", "action.yaml") if (target / n).is_file()]
-            if not files:
-                return [f"{path}: local action has no action.yml: {ref}"]
-            target = files[0]
-        if not target.is_file():
-            return [f"{path}: local reference not found: {ref}"]
-        return check(target, root, seen)
-    if ref.startswith("docker://"):
-        return (
-            [] if DIGEST.fullmatch(ref[len("docker://") :]) else [f"{path}: docker image not pinned by digest: {ref}"]
-        )
-    if not PINNED.fullmatch(ref):
-        return [f"{path}: action not pinned to a 40-hex commit SHA: {ref}"]
+def _check_secrets(text: str, doc: Any, path: Path) -> list[str]:
+    for source in [text, *_strings(doc)]:
+        if len(SECRETS_WORD.findall(source)) > len(TOKEN_ONLY.findall(source)):
+            return [f"{path}: references the secrets context beyond secrets.GITHUB_TOKEN"]
     return []
 
 
-def _triggers(doc: dict[Any, Any], path: Path) -> tuple[list[str], list[str]]:
-    keys = [k for k in ("on", True) if k in doc]
-    if len(keys) != 1:
-        return [], [f"{path}: needs exactly one 'on' key, found {len(keys)}"]
-    raw = doc[keys[0]]
-    if isinstance(raw, str):
-        raw = [raw]
-    if not (isinstance(raw, list | dict) and raw and all(isinstance(x, str) for x in raw)):
-        return [], [f"{path}: 'on' is empty or malformed"]
-    names = list(raw)
-    bad = [n for n in names if n not in TRIGGERS]
-    return names, [f"{path}: trigger {n!r} is not allowed" for n in bad]
+class Checker:
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        self.done: set[tuple[Path, Kind]] = set()
 
-
-def _image(value: Any) -> Any:
-    return value.get("image") if isinstance(value, dict) else value
-
-
-def _check_job(name: str, job: Any, path: Path, root: Path, seen: set[Path]) -> list[str]:
-    if not isinstance(job, dict):
-        return [f"{path}: job {name} is not a mapping"]
-    problems: list[str] = []
-    perms = job.get("permissions")
-    if perms is not None and not (
-        isinstance(perms, dict) and all(isinstance(v, str) and v in ("read", "none") for v in perms.values())
-    ):
-        problems.append(f"{path}: job {name} permissions must be a mapping of read or none, got {perms!r}")
-    if "uses" in job:
-        if "runs-on" in job or "steps" in job:
-            problems.append(f"{path}: job {name} calls a reusable workflow and also has runs-on or steps")
-        problems += _check_uses(job["uses"], path, root, seen)
-        return problems
-    runs_on = job.get("runs-on")
-    if not isinstance(runs_on, str) or runs_on not in HOSTED:
-        problems.append(f"{path}: job {name} runs-on {runs_on!r} is not one GitHub-hosted label")
-    if "container" in job:
-        image = _image(job["container"])
-        if not (isinstance(image, str) and DIGEST.fullmatch(image)):
-            problems.append(f"{path}: job {name} container image not pinned by digest: {image!r}")
-    services = job.get("services")
-    if services is not None:
-        if not isinstance(services, dict):
-            problems.append(f"{path}: job {name} services is not a mapping")
-        else:
-            for svc, spec in services.items():
-                image = _image(spec)
-                if not (isinstance(image, str) and DIGEST.fullmatch(image)):
-                    problems.append(f"{path}: job {name} service {svc} image not pinned by digest: {image!r}")
-    for _, ref in _walk_uses(job.get("steps", []), name):
-        problems += _check_uses(ref, path, root, seen)
-    return problems
-
-
-def _check_secrets(text: str, path: Path) -> list[str]:
-    allowed = len(TOKEN_ONLY.findall(text))
-    mentioned = len(SECRETS_WORD.findall(text))
-    if mentioned > allowed:
-        return [f"{path}: references the secrets context beyond secrets.GITHUB_TOKEN"]
-    return []
-
-
-def check(path: Path, root: Path | None = None, seen: set[Path] | None = None) -> list[str]:
-    """Check one workflow or action file, following local references recursively."""
-    root = root or Path.cwd()
-    seen = set() if seen is None else seen
-    key = path.resolve()
-    if key in seen:
+    def uses(self, ref: Any, path: Path, expect: Kind, stack: tuple[Path, ...]) -> list[str]:
+        if not isinstance(ref, str):
+            return [f"{path}: 'uses' is not a string: {ref!r}"]
+        if ref.startswith("./"):
+            target = (self.root / ref[2:]).resolve()
+            if self.root not in target.parents:
+                return [f"{path}: local reference leaves the repository: {ref}"]
+            if expect == "action":
+                if not target.is_dir():
+                    return [f"{path}: local action not found: {ref}"]
+                files = [target / n for n in ("action.yml", "action.yaml") if (target / n).is_file()]
+                if not files:
+                    return [f"{path}: local action has no action.yml: {ref}"]
+                target = files[0]
+            elif not target.is_file():
+                return [f"{path}: local workflow not found: {ref}"]
+            return self.check(target, expect, stack)
+        if ref.startswith("docker://"):
+            image = ref[len("docker://") :]
+            return [] if DIGEST.fullmatch(image) else [f"{path}: docker image not pinned by digest: {ref}"]
+        if not PINNED.fullmatch(ref):
+            return [f"{path}: action not pinned to a 40-hex commit SHA: {ref}"]
         return []
-    seen.add(key)
-    text = path.read_text(encoding="utf-8")
-    try:
-        doc = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        return [f"{path}: not valid YAML: {exc}"]
-    if not isinstance(doc, dict):
-        return [f"{path}: not a mapping"]
-    problems = _check_secrets(text, path)
-    if "runs" in doc and "jobs" not in doc:  # an action (composite, docker or javascript)
-        runs = doc["runs"]
-        if not isinstance(runs, dict):
-            return [*problems, f"{path}: 'runs' is not a mapping"]
-        if runs.get("using") == "docker":
-            image = runs.get("image")
-            if not (isinstance(image, str) and (image == "Dockerfile" or image.startswith("docker://"))):
-                problems.append(f"{path}: docker action image must be a local Dockerfile or a digest-pinned image")
-            elif image.startswith("docker://") and not DIGEST.fullmatch(image[len("docker://") :]):
-                problems.append(f"{path}: docker action image not pinned by digest: {image}")
-        for _, ref in _walk_uses(runs.get("steps", []), str(path)):
-            problems += _check_uses(ref, path, root, seen)
+
+    def steps(self, steps: Any, path: Path, where: str, stack: tuple[Path, ...]) -> list[str]:
+        if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+            return [f"{path}: {where} steps must be a list of mappings"]
+        problems: list[str] = []
+        for step in steps:
+            if "uses" in step:
+                problems += self.uses(step["uses"], path, "action", stack)
         return problems
-    _, trigger_problems = _triggers(doc, path)
-    problems += trigger_problems
-    if doc.get("permissions") != {"contents": "read"}:
-        problems.append(f"{path}: top-level permissions must be exactly 'contents: read'")
-    jobs = doc.get("jobs")
-    if not isinstance(jobs, dict) or not jobs:
-        return [*problems, f"{path}: no jobs"]
-    for name, job in jobs.items():
-        problems += _check_job(str(name), job, path, root, seen)
-    return problems
+
+    def check(self, path: Path, kind: Kind, stack: tuple[Path, ...] = ()) -> list[str]:
+        key = path.resolve()
+        if key in stack:
+            return [f"{path}: reference cycle"]
+        if (key, kind) in self.done:
+            return []
+        self.done.add((key, kind))
+        text = path.read_text(encoding="utf-8")
+        try:
+            doc = load(text)
+        except yaml.YAMLError as exc:
+            return [f"{path}: not accepted as strict YAML: {exc}"]
+        if not isinstance(doc, dict):
+            return [f"{path}: not a mapping"]
+        problems = _check_secrets(text, doc, path)
+        inner = (*stack, key)
+        if kind == "action":
+            return problems + self.action(doc, path, inner)
+        return problems + self.workflow(doc, path, inner)
+
+    def action(self, doc: dict[str, Any], path: Path, stack: tuple[Path, ...]) -> list[str]:
+        problems: list[str] = []
+        if "on" in doc or "jobs" in doc:
+            problems.append(f"{path}: an action may not have 'on' or 'jobs'")
+        runs = doc.get("runs")
+        if not isinstance(runs, dict):
+            return [*problems, f"{path}: 'runs' must be a mapping"]
+        using = runs.get("using")
+        if using not in ACTION_RUNTIMES:
+            return [*problems, f"{path}: runs.using {using!r} is not allowed"]
+        if using == "composite":
+            problems += self.steps(runs.get("steps"), path, "composite action", stack)
+        elif using == "docker":
+            image = runs.get("image")
+            if not (isinstance(image, str) and image.startswith("docker://") and DIGEST.fullmatch(image[9:])):
+                problems.append(f"{path}: docker action image must be a digest-pinned docker:// image")
+        return problems
+
+    def workflow(self, doc: dict[str, Any], path: Path, stack: tuple[Path, ...]) -> list[str]:
+        problems: list[str] = []
+        if "runs" in doc:
+            problems.append(f"{path}: a workflow may not have 'runs'")
+        if "on" not in doc:
+            problems.append(f"{path}: needs exactly one 'on' key")
+        else:
+            raw = doc["on"]
+            names = [raw] if isinstance(raw, str) else raw
+            if not (isinstance(names, list | dict) and names and all(isinstance(n, str) for n in names)):
+                problems.append(f"{path}: 'on' is empty or malformed")
+            else:
+                problems += [f"{path}: trigger {n!r} is not allowed" for n in names if n not in TRIGGERS]
+        if doc.get("permissions") != {"contents": "read"}:
+            problems.append(f"{path}: top-level permissions must be exactly 'contents: read'")
+        jobs = doc.get("jobs")
+        if not isinstance(jobs, dict) or not jobs:
+            return [*problems, f"{path}: no jobs"]
+        for name, job in jobs.items():
+            problems += self.job(name, job, path, stack)
+        return problems
+
+    def job(self, name: str, job: Any, path: Path, stack: tuple[Path, ...]) -> list[str]:
+        if not isinstance(job, dict):
+            return [f"{path}: job {name} is not a mapping"]
+        problems: list[str] = []
+        if "permissions" in job:
+            perms = job["permissions"]
+            narrows = (
+                isinstance(perms, dict)
+                and set(perms) <= {"contents"}
+                and all(v in ("read", "none") for v in perms.values())
+            )
+            if not narrows:
+                problems.append(f"{path}: job {name} permissions may only narrow contents: read, got {perms!r}")
+        if "secrets" in job:
+            problems.append(f"{path}: job {name} passes secrets")
+        if "uses" in job:
+            if "runs-on" in job or "steps" in job:
+                problems.append(f"{path}: job {name} calls a reusable workflow and also has runs-on or steps")
+            return problems + self.uses(job["uses"], path, "workflow", stack)
+        runs_on = job.get("runs-on")
+        if not isinstance(runs_on, str) or runs_on not in HOSTED:
+            problems.append(f"{path}: job {name} runs-on {runs_on!r} is not one GitHub-hosted label")
+        if "container" in job:
+            spec = job["container"]
+            image = spec.get("image") if isinstance(spec, dict) else spec
+            if not (isinstance(image, str) and DIGEST.fullmatch(image)):
+                problems.append(f"{path}: job {name} container image not pinned by digest: {image!r}")
+        if "services" in job:
+            services = job["services"]
+            if not isinstance(services, dict) or not services:
+                problems.append(f"{path}: job {name} services must be a non-empty mapping")
+            else:
+                for svc, spec in services.items():
+                    image = spec.get("image") if isinstance(spec, dict) else None
+                    if not (isinstance(image, str) and DIGEST.fullmatch(image)):
+                        problems.append(f"{path}: job {name} service {svc} image not pinned by digest: {image!r}")
+        problems += self.steps(job.get("steps"), path, f"job {name}", stack)
+        return problems
+
+
+def file_kind(path: Path) -> Kind:
+    return "action" if path.name in ("action.yml", "action.yaml") else "workflow"
+
+
+def check(path: Path, root: Path | None = None, kind: Kind | None = None) -> list[str]:
+    """Check one file. Without ``kind``, files named action.yml/action.yaml are actions, others workflows."""
+    return Checker(root or Path.cwd()).check(path, kind or file_kind(path))
 
 
 def default_files(root: Path) -> list[Path]:
     files = sorted((root / ".github/workflows").glob("*.y*ml"))
-    files += sorted(p for p in root.rglob("action.y*ml") if ".git" not in p.parts and "node_modules" not in p.parts)
+    files += sorted(p for p in root.rglob("action.y*ml") if not SKIP_DIRS.intersection(p.relative_to(root).parts))
     return files
 
 
@@ -193,8 +261,8 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         print("FAIL: no workflow files found")
         return 1
-    seen: set[Path] = set()
-    problems = [p for f in files for p in check(f, root, seen)]
+    checker = Checker(root)
+    problems = [p for f in files for p in checker.check(f, file_kind(f))]
     for p in problems:
         print(f"FAIL: {p}")
     if not problems:
