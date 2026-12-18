@@ -1,4 +1,4 @@
-# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. ADR 005: nginx reaches app.sock through group www-data.
+# DRAFT, for deployment later. Not installed anywhere. ADR 005: nginx reaches app.sock through group www-data.
 [Unit]
 Description=Durable approval gate API socket (field demo)
 

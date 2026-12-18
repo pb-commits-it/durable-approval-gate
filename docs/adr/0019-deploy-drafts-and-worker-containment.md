@@ -1,6 +1,6 @@
 # 0019 · Deploy drafts and worker containment
 
-Status: accepted for the build, as drafts. Deploying is Paul's G-DEPLOY. Consistent with the architecture's section 2, D1, D8 and D9, and platform ADRs 005, 007 and 008.
+Status: accepted for the build, as drafts. Deploying is a separate, manual step. Consistent with the architecture's section 2, D1, D8 and D9, and platform ADRs 005, 007 and 008.
 
 ## Decisions
 
@@ -17,7 +17,7 @@ Status: accepted for the build, as drafts. Deploying is Paul's G-DEPLOY. Consist
   - The event stream is unbuffered.
 - **Values still to be measured stay placeholders** (`@NAME@`) until there are measurements (ADR 0014): memory, tasks, descriptors, the OOM preference, the watchdog interval and the tick interval.
 
-## Checks that wait for the real host (G-DEPLOY preflight)
+## Checks that wait for the real host (the deployment preflight)
 
 - `nginx -t` against a scratch copy of the server's whole config tree (field-kit `nginx-scratch-test.sh`). A local check never counts.
 - `systemd-analyze verify` on the pinned systemd. It's a Linux-only test here, skipped on other systems.

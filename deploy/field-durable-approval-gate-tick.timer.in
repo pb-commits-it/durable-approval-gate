@@ -1,4 +1,4 @@
-# DRAFT for G-DEPLOY (Paul's). @TICK_INTERVAL@ is still to be measured (ADR 0014); the coordinator's /healthz goes stale
+# DRAFT, for deployment later. @TICK_INTERVAL@ is still to be measured (ADR 0014); the coordinator's /healthz goes stale
 # after two intervals without a tick.
 [Unit]
 Description=Schedule ticks for the durable approval gate coordinator

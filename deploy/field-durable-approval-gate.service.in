@@ -1,5 +1,5 @@
-# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. @NAME@ placeholders are values still to be measured (ADR 0014),
-# filled in at G-DEPLOY from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008; N-02.
+# DRAFT, for deployment later. Not installed anywhere. @NAME@ placeholders are values still to be measured (ADR 0014),
+# filled in at deployment from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008; N-02.
 [Unit]
 Description=Durable approval gate coordinator (field demo, fictional client)
 Requires=field-durable-approval-gate.socket
