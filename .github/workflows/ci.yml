@@ -118,6 +118,50 @@ jobs:
         run: uv run --locked python -m tools.check_workflows
       - run: uv run --locked pytest
 
+  # Advisory: not one of the branch rules' required checks. Scores are quoted only from this job's artifact.
+  lighthouse:
+    name: lighthouse
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+      - name: Build the console
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Lighthouse mobile on the hero and the console, five runs each, served by the coordinator from web/dist
+        working-directory: web
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/lighthouse"
+          node tools/lighthouse.mjs --backend=real --runs=5 --out="$RUNNER_TEMP/lighthouse" \
+            --json="$RUNNER_TEMP/lighthouse/summary.json" | tee "$RUNNER_TEMP/lighthouse/summary.txt"
+      - name: Show the summary on the run page
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/lighthouse/summary.txt" ]; then
+            { echo '```'; cat "$RUNNER_TEMP/lighthouse/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep every report and the summary, failed runs included
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-lighthouse
+          path: ${{ runner.temp }}/lighthouse
+
   build:
     name: build
     runs-on: ubuntu-22.04
@@ -180,47 +224,3 @@ jobs:
           name: approval-gate-killtest-receipts
           path: ${{ runner.temp }}/receipts
           if-no-files-found: error
-
-  # Advisory: not one of the branch rules' required checks. Scores are quoted only from this job's artifact.
-  lighthouse:
-    name: lighthouse
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-      - run: uv sync --locked
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: web/.node-version
-      - name: Build the console
-        working-directory: web
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
-      - name: Lighthouse mobile on the hero and the console, five runs each, served by the coordinator from web/dist
-        working-directory: web
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: |
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/lighthouse"
-          node tools/lighthouse.mjs --backend=real --runs=5 --out="$RUNNER_TEMP/lighthouse" \
-            --json="$RUNNER_TEMP/lighthouse/summary.json" | tee "$RUNNER_TEMP/lighthouse/summary.txt"
-      - name: Show the summary on the run page
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/lighthouse/summary.txt" ]; then
-            { echo '```'; cat "$RUNNER_TEMP/lighthouse/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Keep every report and the summary, failed runs included
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: console-lighthouse
-          path: ${{ runner.temp }}/lighthouse
