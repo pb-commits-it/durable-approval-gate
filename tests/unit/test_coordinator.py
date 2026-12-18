@@ -638,7 +638,11 @@ async def test_stopping_during_a_drain_leaves_the_workers_exit_for_the_superviso
     a cancelled future makes the shutdown raise CancelledError instead (seen in CI as a teardown error in R2)."""
     sup = HeldDrains()
     c = make(tmp_path, sup)
-    s, _ = await c.create_sandbox("h")  # its seed approvals start a recovery drain
+    sup.release.set()
+    s, _ = await c.create_sandbox("h")  # the seed's approvals settle during creation
+    sup.release.clear()  # from here on, drain workers run until released
+    waiting_and_approved(c, s.sandbox_id, 1)
+    c.wake(s)  # no lease: the approval settles in a recovery drain
     for _ in range(500):
         if sup.live(s.sandbox_id, 1, "drain") is not None:
             break
