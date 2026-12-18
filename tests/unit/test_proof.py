@@ -246,3 +246,14 @@ def test_a_pull_request_run_may_record_a_head_that_differs_from_its_merge_previe
 def test_wrongly_typed_commit_or_event_fails_the_build(tmp_path: Path, field: dict[str, Any]) -> None:
     d = write(tmp_path, [with_env(receipt("K1"), **field)])
     assert proof.main([str(d), str(tmp_path / "s.json")]) == 1
+
+
+def test_the_consoles_proof_fixture_is_the_summary_of_the_committed_receipts(tmp_path: Path) -> None:
+    """web/test/fixtures/approval-gate.proof.v1.json is exactly what tools.proof computes from proof/receipts.
+
+    Regenerate it with: python -m tools.proof proof/receipts web/test/fixtures/approval-gate.proof.v1.json
+    """
+    out = tmp_path / "summary.json"
+    assert proof.main([str(ROOT / "proof" / "receipts"), str(out)]) == 0
+    fixture = ROOT / "web" / "test" / "fixtures" / "approval-gate.proof.v1.json"
+    assert fixture.read_text(encoding="utf-8") == out.read_text(encoding="utf-8")

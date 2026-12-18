@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { ciLink, loadProof, PLANNED, type ProofCase, type ProofView } from '../lib/proof';
+import { ciLink, describeProof, loadProof, NO_RESULTS, PLANNED, type ProofCase, type ProofView } from '../lib/proof';
 
 /** What each case expects, in words; the case IDs and titles are the matrix's (tests/killtest/test_matrix.py). */
 const EXPECT: Record<string, string> = {
@@ -43,17 +43,18 @@ const INVARIANTS = [
   "The killed pid's worker_run row shows signal 9.",
 ];
 
-/** What each receipt will hold once the harness runs. No receipt exists yet. */
+/** What each receipt holds (approval-gate.killtest.v1, written by tests/killtest/receipts.py). */
 const FIELDS: [string, string][] = [
   ['schema', 'The report format, approval-gate.killtest.v1.'],
-  ['case', 'The case ID from the tables above, such as K3.'],
-  ['platform', 'The operating system and filesystem the run used.'],
-  ['runs', 'How many times the case ran.'],
-  ['acknowledged', 'Approvals the gate answered with 200.'],
-  ['settled', 'How many settled as Applied and how many as DomainConflict.'],
-  ['worker_run', "The killed worker's pid, start time (start_ticks) and exit signal."],
-  ['invariants', 'How many of the invariants held, and how many failed.'],
-  ['verdict', 'Pass or fail for the case.'],
+  ['case', 'The case ID from the tables above, such as K3, with its title.'],
+  ['run_id', 'A unique ID for this run of the case.'],
+  ['started_at, finished_at', 'When the run started and finished.'],
+  ['expected', 'What the case allows: settled, refused or incomplete.'],
+  ['outcome', 'Pass or fail, with the error when it failed.'],
+  ['acknowledged', 'The approvals the gate answered with 200.'],
+  ['invariant_violations', 'Every invariant that failed, in words. Empty on a pass.'],
+  ['observations', "What the harness saw, such as the killed worker's pid, start time (start_ticks) and exit signal."],
+  ['environment', 'The kernel, filesystem, SQLite and Python, the commit, and the CI run with its event and ref.'],
 ];
 
 function Matrix({ id, title, note, rows, proof }: { id: string; title: string; note: string; rows: typeof PLANNED; proof: ProofView }) {
@@ -143,6 +144,7 @@ export function Proof() {
   }, []);
   const ran = proof.status === 'from CI receipts' && proof.file;
   const t = ran ? proof.file!.totals : null;
+  const words = describeProof(proof);
   return (
     <div class="proof" data-proof-status={proof.status}>
       <article class="sheet">
@@ -152,11 +154,7 @@ export function Proof() {
             <h1 class="sheet-h" tabIndex={-1}>
               {ran ? 'Crash tests from CI receipts' : 'Planned crash tests'}
             </h1>
-            <p class="sheet-lead">
-              {ran
-                ? 'Every number below comes from the kill-test receipts written in Linux CI. Failed runs are listed, not hidden.'
-                : "The console runs the approval gate's service. These crash tests run only in Linux CI, and they haven't run yet. Their results will appear here from the CI receipts."}
-            </p>
+            <p class="sheet-lead">{words.lead}</p>
           </div>
           <dl class="title-block">
             <div>
@@ -165,14 +163,36 @@ export function Proof() {
             </div>
             <div>
               <dt>Status</dt>
-              <dd>{ran ? `${t!.runs} runs · ${t!.passed} passed · ${t!.failed} failed` : 'Not run'}</dd>
+              <dd>{words.status}</dd>
             </div>
+            {words.source && (
+              <div class="tb-wide">
+                <dt>Counted from</dt>
+                <dd>
+                  {words.source.countedFrom}
+                  {words.source.commits.map((c) => (
+                    <span key={c} class="mono" title={c}>
+                      {' '}
+                      · commit {c.slice(0, 7)}
+                    </span>
+                  ))}
+                  {words.source.ciRuns.map((u) =>
+                    ciLink(u) ? (
+                      <a key={u} class="ci-link mono" href={ciLink(u)!}>
+                        {' '}
+                        · CI run {u.split('/').pop()}
+                      </a>
+                    ) : null,
+                  )}
+                </dd>
+              </div>
+            )}
             <div class="tb-wide">
               <dt>Target platform</dt>
               <dd>
                 {ran
                   ? proof.file!.environments.map((e) => `${e.kernel} · ${e.filesystem} · SQLite ${e.sqlite} · Python ${e.python} (${e.runs} runs)`).join('; ')
-                  : 'Ubuntu 22.04 in CI; filesystem to be confirmed'}
+                  : 'Ubuntu 22.04 in GitHub Actions; only runs on ext4 count'}
               </dd>
             </div>
           </dl>
@@ -180,16 +200,15 @@ export function Proof() {
 
         {ran ? (
           <p class="method">
-            Acknowledged approvals: {t!.acknowledged_approvals}. Invariant violations: {t!.invariant_violations}. Receipts: {proof.file!.receipts.ci}{' '}
-            from CI, {proof.file!.receipts.not_ci} from elsewhere (not counted), {proof.file!.receipts.invalid} unreadable (not counted).
+            Acknowledged approvals: {t!.acknowledged_approvals}. Invariant violations: {t!.invariant_violations}. {words.receipts}
           </p>
         ) : (
           <>
-            <p class="no-results">No crash-test results yet.</p>
+            <p class="no-results">{NO_RESULTS}</p>
             <p class="method">
-              When the harness runs, it will count runs, acknowledged approvals, credits settled exactly once, credits lost after a
-              kill, credits posted twice, and invariant violations. Every number will be computed from the receipts, not typed in,
-              and failed runs will stay in the report.
+              The proof tool counts the runs, acknowledged approvals and invariant violations in those receipts. Every number is
+              computed from the receipts, not typed in, failed runs stay in the report, and receipts that don't count are listed
+              with the reason.
             </p>
           </>
         )}
@@ -214,7 +233,7 @@ export function Proof() {
             <h2 id="inv-h" class="matrix-h">
               Invariants
             </h2>
-            <p class="matrix-note">Each receipt will list how many of these held.</p>
+            <p class="matrix-note">Each receipt lists every one of these that failed.</p>
             <ol class="inv-list">
               {INVARIANTS.map((t, i) => (
                 <li key={i}>
@@ -230,7 +249,7 @@ export function Proof() {
             </h2>
             <p class="matrix-note">The harness writes one receipt per case run.</p>
             <details class="tech receipt-d">
-              <summary class="receipt-s">Planned receipt fields</summary>
+              <summary class="receipt-s">Receipt fields</summary>
               <dl class="field-list">
                 {FIELDS.map(([k, v]) => (
                   <div key={k}>

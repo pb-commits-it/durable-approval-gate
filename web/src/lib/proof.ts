@@ -25,6 +25,8 @@ export interface ProofCase {
   status: CaseStatus;
   last_run_at: string | null;
   ci_runs: string[];
+  /** The `main` commits the counted runs came from (written by tools.proof; older files may not have it). */
+  commits?: string[];
   failures: ProofFailure[];
 }
 
@@ -39,6 +41,8 @@ export interface ProofEnvironment {
 export interface ProofFile {
   schema: 'approval-gate.proof.v1';
   status: 'to be measured' | 'from CI receipts';
+  /** Which receipts count, in words, e.g. "push runs on main" (written by tools.proof). */
+  counted_from?: string;
   receipts: { ci: number; not_ci: number; invalid: number };
   totals: { runs: number; passed: number; failed: number; acknowledged_approvals: number; invariant_violations: number };
   cases: ProofCase[];
@@ -83,6 +87,7 @@ export interface ProofView {
 }
 
 const isNum = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+const isSha = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{40}$/.test(v);
 const sum = (cs: ProofCase[], k: 'runs' | 'passed' | 'failed') => cs.reduce((n, c) => n + c[k], 0);
 
 /** Reads the proof file. Anything it can't accept whole reads as "to be measured", with the reason. */
@@ -99,7 +104,17 @@ export function readProof(raw: unknown, httpStatus = 200): ProofView {
     !!f.receipts &&
     ['ci', 'not_ci', 'invalid'].every((k) => isNum((f.receipts as unknown as Record<string, unknown>)[k])) &&
     Array.isArray(f.cases) &&
-    f.cases.every((c) => typeof c.case === 'string' && isNum(c.runs) && isNum(c.passed) && isNum(c.failed) && Array.isArray(c.failures) && Array.isArray(c.ci_runs)) &&
+    (f.counted_from === undefined || typeof f.counted_from === 'string') &&
+    f.cases.every(
+      (c) =>
+        typeof c.case === 'string' &&
+        isNum(c.runs) &&
+        isNum(c.passed) &&
+        isNum(c.failed) &&
+        Array.isArray(c.failures) &&
+        Array.isArray(c.ci_runs) &&
+        (c.commits === undefined || (Array.isArray(c.commits) && c.commits.every(isSha))),
+    ) &&
     Array.isArray(f.environments);
   if (!shapeOk) return { status: 'to be measured', file: null, problems: ['the proof file is not an approval-gate.proof.v1 document'] };
   const problems: string[] = [];
@@ -135,4 +150,41 @@ export async function loadProof(base: string): Promise<ProofView> {
 /** Only CI run links on GitHub Actions are shown as links. */
 export function ciLink(url: string | null | undefined): string | null {
   return url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+(\/[\w/-]*)?$/.test(url) ? url : null;
+}
+
+/** The words the proof screen shows about the results. Every number comes from the proof file; nothing is typed in. */
+export interface ProofWords {
+  lead: string;
+  status: string;
+  /** The receipts line, only when there are counted results. */
+  receipts: string | null;
+  /** The commits and CI runs the counted results came from, only when there are counted results. */
+  source: { countedFrom: string; commits: string[]; ciRuns: string[] } | null;
+}
+
+export const NO_RESULTS = 'No counted results yet: results come from the receipts of push runs on main.';
+
+const uniq = (xs: string[]) => [...new Set(xs)].sort();
+
+export function describeProof(view: ProofView): ProofWords {
+  const f = view.status === 'from CI receipts' ? view.file : null;
+  if (!f) {
+    return {
+      lead: "The console runs the approval gate's service. These crash tests need Linux pidfds, so they run only in Linux CI.",
+      status: 'No counted results yet',
+      receipts: null,
+      source: null,
+    };
+  }
+  const t = f.totals;
+  const countedFrom = f.counted_from ?? 'CI runs';
+  const ciRuns = uniq(f.cases.flatMap((c) => c.ci_runs));
+  return {
+    lead: `Every number below is computed from the kill-test receipts of ${countedFrom}, by the proof tool. Failed runs are listed, not hidden.`,
+    status: `${t.passed} of ${t.runs} case runs passed, ${t.failed} failed, from ${ciRuns.length} CI ${ciRuns.length === 1 ? 'run' : 'runs'}`,
+    receipts:
+      `Receipts: ${f.receipts.ci} counted (${countedFrom}), ${f.receipts.not_ci} not counted (pull-request, local or older runs), ` +
+      `${f.receipts.invalid} invalid (not counted).`,
+    source: { countedFrom, commits: uniq(f.cases.flatMap((c) => c.commits ?? [])), ciRuns },
+  };
 }
