@@ -65,3 +65,15 @@ export async function loadSeed(base: string): Promise<SeedView> {
 export function lineDescription(seed: SeedView | null, line: string): string {
   return seed?.order_lines.find((l) => l.line_id === line)?.description ?? '';
 }
+
+let started: Promise<SeedView> | null = null;
+let value: SeedView | null = null;
+
+/** The seed fetch, started once at page load (index.html preloads the file) and shared by every reader. */
+export function seedPromise(base: string = import.meta.env.BASE_URL): Promise<SeedView> {
+  started ??= loadSeed(base).then((v) => (value = v));
+  return started;
+}
+
+/** The seed if it has arrived, so a screen painted after it can paint from it at once. */
+export const seedNow = (): SeedView | null => value;

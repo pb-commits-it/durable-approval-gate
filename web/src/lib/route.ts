@@ -35,5 +35,4 @@ export function href(name: RouteName, query?: Record<string, string>): string {
   return name === 'home' ? `#/${q}` : `#/${name}${q}`;
 }
 
-/** The hub (field-site) serves these on the same host once deployed; in a local run of this repo alone they answer 404. */
-export const HUB = { home: '/', engagement: '/support/' };
+export { HUB } from '../ui/chrome-markup';

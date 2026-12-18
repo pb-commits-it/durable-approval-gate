@@ -1,25 +1,13 @@
-import { clientLogoSVG, clientMarkSVG, fieldLogoSVG } from '../vendor/field-kit-design/src/marks.ts';
-import { hubBarHTML } from '../vendor/field-kit-design/src/hub-bar.ts';
+import { CK_LOGO, CK_MARK, FIELD_LOGO, HUB_BAR } from 'virtual:chrome-markup';
 import { HUB, href, type Route } from '../lib/route';
 
 /** The labels every screen carries (rule 14 and the console's honesty rule). The plate holds the first. */
 export const LABELS = ['Demo · fictional client', 'Synthetic data', 'Example proposals'] as const;
 
-/** The `field` hub bar from @field-kit/design: the mark back to the hub, where you are, the plate, and hub links. */
-const HUB_BAR = hubBarHTML({
-  homeHref: HUB.home,
-  homeLabel: 'field: all 12 projects',
-  crumbs: ['Engagement A · Cotter & Key', 'Project 07 · Durable approval gate'],
-  links: [{ href: HUB.home, label: '12 projects', widePrefix: 'All ' }],
-});
-
+/** The `field` hub bar from @field-kit/design (rendered at build time; see ui/chrome-markup.ts). */
 export function HubBar() {
   return <div class="hub-wrap" dangerouslySetInnerHTML={{ __html: HUB_BAR }} />;
 }
-
-const CK_LOGO = clientLogoSVG('a', { height: 19, tag: false, ink: '#eef0e9', colors: { paper: '#1e4a3a' } });
-/** On the narrowest phones the bar keeps the mark and its three tabs, without the wordmark. */
-const CK_MARK = clientMarkSVG('a', { size: 26, colors: { paper: '#1e4a3a' } });
 
 /** On phones the client bar has no room for the labels, so they open the page's main content instead. */
 export function LabelsStrip() {
@@ -52,8 +40,6 @@ export function ClientBar({ route }: { route: Route }) {
     </>
   );
 }
-
-const FIELD_LOGO = fieldLogoSVG({ height: 22, ink: '#ecece7', title: '' });
 
 export function HubFooter() {
   return (

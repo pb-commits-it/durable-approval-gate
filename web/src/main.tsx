@@ -11,23 +11,21 @@ import './styles/ui.css';
 import './styles/engagement.css';
 import './styles/console.css';
 import './styles/proof.css';
-import { App } from './app';
-import { Api } from './lib/api';
-import { loadSeed } from './lib/seed';
-import { ConsoleStore } from './lib/store';
-import { prefersReduced } from './lib/motion';
+import { App, loadScreen } from './app';
+import { parseRoute, type RouteName } from './lib/route';
+import { seedPromise } from './lib/seed';
 
-const BASE = import.meta.env.BASE_URL;
-const store = new ConsoleStore(new Api(BASE), null, prefersReduced);
-
-// The first view is the static seed (seed/v1/initial.json), fetched before any session exists. The faces load beside
-// it; a first frame set in fallback faces would reflow every screen when they swap in, so wait for them, but never
-// longer than the cap.
-const seed = loadSeed(BASE).then(
-  (s) => store.setSeed(s),
-  (e: unknown) => store.note(`The example proposals could not be read: ${e instanceof Error ? e.message : String(e)}`, 'stop'),
-);
+// The first view of the console is the static seed (seed/v1/initial.json), fetched at load before any session exists
+// (index.html preloads it), so the console screen waits for it. The faces load beside it; a first frame set in
+// fallback faces would reflow every screen when they swap in, so wait for them, but never longer than the cap.
+const seed = seedPromise();
+const name: RouteName = parseRoute().name;
 const faces = Promise.all([...document.fonts].map((f) => f.load().catch(() => f)));
-Promise.all([Promise.race([faces, new Promise((r) => setTimeout(r, 600))]), seed]).then(() =>
-  render(<App store={store} />, document.getElementById('app')!),
-);
+const screen = loadScreen(name);
+Promise.all([Promise.race([faces, new Promise((r) => setTimeout(r, 600))]), screen, name === 'console' ? seed.catch(() => null) : null]).then(([, s]) => {
+  render(<App first={{ name, screen: s }} />, document.getElementById('app')!);
+  // Fetch the other screens once the page is idle, so moving to them doesn't wait on the network.
+  const later = () => (['home', 'console', 'proof'] as RouteName[]).forEach((n) => void loadScreen(n));
+  if ('requestIdleCallback' in window) requestIdleCallback(later, { timeout: 4000 });
+  else setTimeout(later, 2000);
+});

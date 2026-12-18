@@ -112,6 +112,15 @@ export class ConsoleStore {
 
   // ---- lifecycle ------------------------------------------------------------------------------------------------
 
+  /** Reopens the event stream when the console screen comes back while a sandbox is live. */
+  resume() {
+    if (this.s.phase === 'live' && !this.stopStream) {
+      this.catchUp = true;
+      this.set({ model: emptyModel(this.s.model.generation), transitions: [] });
+      this.openEvents();
+    }
+  }
+
   stop() {
     this.stopStream?.();
     this.stopStream = null;
