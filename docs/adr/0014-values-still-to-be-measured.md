@@ -1,6 +1,6 @@
 # 0014 · Values still to be measured
 
-Status: accepted for the build. The architecture resolved that "the first release ships conservative values taken from F1's measurements"; those measurements don't exist yet.
+Status: accepted for the build. The architecture resolved that "the first release ships conservative values taken from the platform's measurements"; those measurements don't exist yet.
 
 ## Decision
 

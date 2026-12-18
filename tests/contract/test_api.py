@@ -149,6 +149,8 @@ async def test_query_parameters_are_validated(stack: Stack) -> None:
         ("/ledger", {"generation": "0"}),
         ("/receipts", {"generation": "-2"}),
         ("/events", {"after": "-1"}),
+        ("/ledger", {"after": str(10**20)}),  # past SQLite's integers: refused, never a crash
+        ("/actions", {"generation": str(2**63)}),
     ):
         r = await stack.get(path, params=params)
         assert r.status_code == 422 and r.json()["error"] == "invalid_request", (path, params)
@@ -326,14 +328,15 @@ async def test_proof_of_work_above_the_watermark_and_queued_leases(
     replay = await b.post("/demo-lease")  # a replay of the queued request needs no new proof
     assert replay.status_code == 202 and replay.json()["lease"]["state"] == "queued"
     assert (await c.post("/demo-lease", headers=proof)).status_code == 401  # a solution works once
-    await a.post("/worker/kill")  # frees the slot; the queued lease starts
-    for _ in range(50):
-        if (await b.get("/worker")).json()["worker"] is not None:
-            break
-        await asyncio.sleep(0.01)
-    assert (await b.get("/worker")).json()["lease"]["state"] == "active"
-    # Occupancy counts leases, not live processes: a's lease is still active with its worker killed.
-    assert (await c.post("/demo-lease")).status_code == 401
+    # Killing a's worker frees no slot: a's lease still holds it, so a can restart and b keeps waiting.
+    assert (await a.post("/worker/kill")).status_code == 202
+    assert (await b.get("/worker")).json()["lease"]["state"] == "queued"
+    assert (await a.post("/worker/restart")).status_code == 202
+    assert (await c.post("/demo-lease")).status_code == 401  # occupancy counts leases, not live processes
+    reset = await a.post("/sandbox/reset")  # ends a's lease; its slot goes to the queue
+    await host.coordinator.wait_closure(reset.json()["sandbox_id"])
+    view = (await b.get("/worker")).json()
+    assert view["lease"]["state"] == "active" and view["worker"] is not None
 
 
 async def test_a_solved_challenge_survives_a_refusal_for_another_reason(
@@ -604,3 +607,108 @@ async def test_health_checks_the_session_authority(stack: Stack, monkeypatch: py
     monkeypatch.setattr(stack.authority, "validate", broken)
     r = await stack.client.get("/healthz")
     assert r.status_code == 503 and r.json()["checks"]["sessions"] == "unavailable"
+
+
+# ---- concurrency: requests that arrive together ----------------------------------------------------------------------
+
+
+async def test_a_burst_of_lease_requests_from_one_address_gets_one_lease(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunable(monkeypatch, "POW_WATERMARK", 1_000)
+    host = await make_stack(forwarded=True, spawn_delay_s=0.02, name="burst")
+    visitors = [host.visitor("203.0.113.9") for _ in range(6)]  # one address, six cookie jars
+    for v in visitors:
+        await v.start()
+    results = await asyncio.gather(*(v.post("/demo-lease") for v in visitors))
+    assert sorted(r.status_code for r in results) == [200, 429, 429, 429, 429, 429]
+    assert {r.json()["error"] for r in results if r.status_code == 429} == {"address_lease_budget"}
+
+
+async def test_a_burst_of_lease_requests_cannot_skip_the_proof_of_work(make_stack: Callable[..., Any]) -> None:
+    host = await make_stack(forwarded=True, spawn_delay_s=0.02, name="burst-pow")  # 4 slots, watermark 50%
+    visitors = [host.visitor(a) for a in ("198.51.100.7", "203.0.113.9", "192.0.2.33", "100.64.0.1")]
+    for v in visitors:
+        await v.start()
+    results = await asyncio.gather(*(v.post("/demo-lease") for v in visitors))
+    assert sorted(r.status_code for r in results) == [200, 200, 401, 401]  # 0% and 25% free; 50% needs proof
+
+
+async def test_a_queued_request_replayed_on_a_closed_sandbox_is_refused(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunable(monkeypatch, "POW_WATERMARK", 1_000)
+    host = await make_stack(demo_slots=1, forwarded=True, name="replay")
+    a, b = host.visitor("198.51.100.7"), host.visitor("203.0.113.9")
+    for v in (a, b):
+        await v.start()
+    assert (await a.post("/demo-lease")).status_code == 200
+    assert (await b.post("/demo-lease")).status_code == 202
+    set_status(host, (await b.get("/sandbox")).json()["sandbox_id"], "breaker_open")
+    r = await b.post("/demo-lease")
+    assert r.status_code == 409 and r.json()["error"] == "breaker_open"
+
+
+async def test_a_second_request_during_creation_waits_for_it(make_stack: Callable[..., Any]) -> None:
+    s = await make_stack(spawn_delay_s=0.05, name="slow")  # the seed's drain takes a while to start
+    assert (await s.client.post("/session/", headers={"Origin": ORIGIN})).status_code == 201
+    first = asyncio.create_task(s.post("/sandbox"))
+    for _ in range(500):
+        if s.coordinator.sandboxes():
+            break
+        await asyncio.sleep(0.001)
+    second, listing = await asyncio.gather(s.post("/sandbox"), s.get("/actions"))
+    assert (await first).status_code == 201 and second.status_code == 200
+    assert listing.status_code == 200
+    assert {a["state"] for a in listing.json()["actions"]} == {"Applied", "DomainConflict", "Waiting"}
+
+
+async def test_two_restarts_at_once_start_one_worker(make_stack: Callable[..., Any]) -> None:
+    s = await make_stack(spawn_delay_s=0.02, name="restarts")
+    await s.start()
+    assert (await s.post("/demo-lease")).status_code == 200
+    assert (await s.post("/worker/kill")).status_code == 202
+    one, two = await asyncio.gather(s.post("/worker/restart"), s.post("/worker/restart"))
+    assert sorted((one.status_code, two.status_code)) == [202, 409]
+    refused = one if one.status_code == 409 else two
+    assert refused.json()["error"] == "worker_already_running"
+
+
+async def test_a_content_length_that_is_not_a_number_is_400(stack: Stack) -> None:
+    app = stack.client._transport.app  # type: ignore[attr-defined]
+    sent: list[dict[str, Any]] = []
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "https",
+        "path": f"{API}/actions",
+        "raw_path": f"{API}/actions".encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"test.example"), (b"content-length", b"-5")],
+        "client": ("127.0.0.1", 1),
+        "server": ("test.example", 443),
+    }
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await app(scope, receive, send)
+    assert sent[0]["status"] == 400
+
+
+async def test_a_session_registry_failure_is_503_json(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    await stack.start()
+
+    def broken(*a: object) -> None:
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(stack.authority, "validate", broken)
+    r = await stack.get("/sandbox")
+    assert r.status_code == 503 and r.json()["error"] == "storage_unavailable"
+    assert r.headers["cache-control"] == "no-store"

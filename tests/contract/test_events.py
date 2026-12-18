@@ -151,3 +151,20 @@ async def test_a_stop_ends_open_streams_and_frees_their_slots(served: tuple[http
         server.stream("GET", f"{API}/events", timeout=10) as two,
     ):
         assert one.status_code == two.status_code == 200  # the ended stream gave back its slot
+
+
+async def test_an_odd_last_event_id_is_ignored_and_frees_its_slot(server: httpx.AsyncClient) -> None:
+    await server.post("/session/", headers={"Origin": ORIGIN})
+    await server.post(f"{API}/sandbox", headers={"Origin": ORIGIN})
+    for odd in ("1:" + "9" * 4500, "1:" + "1" * 20, "x:y", "0:5", "99:1"):
+        async with server.stream("GET", f"{API}/events", headers={"Last-Event-ID": odd}, timeout=10) as r:
+            assert r.status_code == 200
+            async for line in r.aiter_lines():
+                if line.startswith("id: "):
+                    assert line == "id: 1:1", odd  # from the start of the active generation
+                    break
+    async with (
+        server.stream("GET", f"{API}/events", timeout=10) as one,
+        server.stream("GET", f"{API}/events", timeout=10) as two,
+    ):
+        assert one.status_code == two.status_code == 200  # no slot was left behind

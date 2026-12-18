@@ -1,4 +1,4 @@
-# DRAFT for G-DEPLOY (Paul's). D8: writes one fixed message to ctl.sock; opens no SQLite file, signals nothing.
+# DRAFT, for deployment later. D8: writes one fixed message to ctl.sock; opens no SQLite file, signals nothing.
 [Unit]
 Description=Tick the durable approval gate coordinator (expiry, leases, retries)
 Requires=field-durable-approval-gate.service

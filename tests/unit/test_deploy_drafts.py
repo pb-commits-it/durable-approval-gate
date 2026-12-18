@@ -1,7 +1,7 @@
 """The deploy drafts carry the hardening and routing the architecture requires (§2, ADRs 005-008, N-01, N-02).
 
 These read the files; they don't install or run anything. ``systemd-analyze verify`` needs Linux and the pinned
-systemd, so that check is Linux-only and also repeated at G-DEPLOY's preflight.
+systemd, so that check is Linux-only and also repeated in the deployment preflight.
 """
 
 import re
