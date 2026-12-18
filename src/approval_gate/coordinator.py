@@ -25,7 +25,7 @@ import asyncio
 import contextlib
 import secrets
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -161,6 +161,7 @@ class Coordinator:
         self._creations: dict[tuple[str, int], asyncio.Task[None]] = {}
         self._lease_lock = asyncio.Lock()
         """Held while a lease is granted or promoted, so two requests never take the same slot or budget."""
+        self._drains: dict[tuple[str, int], tuple[asyncio.Lock, list[int]]] = {}
         self._conn: sqlite3.Connection | None = None
 
     # ---- storage ------------------------------------------------------------------------------------------------
@@ -523,12 +524,42 @@ class Coordinator:
         await asyncio.sleep(self.drain_backoff_ms * 2 ** (failures - 1) / 1000)
         return True
 
+    @contextlib.asynccontextmanager
+    async def _one_drain(self, sandbox_id: str, g: int) -> AsyncIterator[None]:
+        """At most one drain loop per (sandbox, generation) at a time.
+
+        A recovery and a closure can both drain the same generation. Run side by side, each could pass the breaker
+        check while the other recorded the failure that opened it, and start one more worker on an open breaker
+        (architecture section 4: the sandbox yields its retry slot). The second loop waits here instead, and then
+        sees the breaker, or nothing left to drain, at the top of its own loop.
+        """
+        key = (sandbox_id, g)
+        lock, users = self._drains.setdefault(key, (asyncio.Lock(), [0]))
+        users[0] += 1
+        try:
+            async with lock:
+                yield
+        finally:
+            users[0] -= 1
+            if users[0] == 0:
+                del self._drains[key]
+
     async def _drain(self, sandbox_id: str, g: int, path: Path) -> bool:
         """Run recovery workers until no Approved action is left. False if the sandbox's breaker opened.
 
+        Only one drain loop runs per (sandbox, generation) (``_one_drain``).
+
         Every operational failure on the way (an unreadable file, a failed spawn, a worker exiting non-zero, no
         pidfd on this system) counts toward that sandbox's breaker only, and never writes a conflict receipt.
+
+        A worker's ``exited`` future belongs to the supervisor, so it is only ever awaited through ``shield``: when
+        ``stop`` cancels this task, the cancellation must not cancel that future, which the supervisor's shutdown
+        still waits on and later resolves when it reaps the worker.
         """
+        async with self._one_drain(sandbox_id, g):
+            return await self._drain_loop(sandbox_id, g, path)
+
+    async def _drain_loop(self, sandbox_id: str, g: int, path: Path) -> bool:
         while True:
             if self._breaker_open(sandbox_id):
                 return False
@@ -546,11 +577,15 @@ class Coordinator:
                 return False
             running = self.supervisor.live(sandbox_id, g, "drain")
             if running is not None:  # another drain of this generation is already at work
-                await running.exited
+                await asyncio.shield(running.exited)
                 continue
             if self.supervisor.starting(sandbox_id, g, "drain"):  # one is being started; wait for it
                 await asyncio.sleep(self.drain_backoff_ms / 1000)
                 continue
+            if self._breaker_open(sandbox_id):
+                # Re-checked after the awaits above (a demo worker's failure also counts): with the breaker open,
+                # no worker is started; spawn takes its slot before its first await, so nothing slips in between.
+                return False
             try:
                 child = await self.supervisor.spawn(sandbox_id, g, "drain", path)
             except (SlotsFull, SupervisorError):
@@ -566,7 +601,7 @@ class Coordinator:
                 if not await self._failed(sandbox_id, f"spawn: {type(exc).__name__}: {exc}"):
                     return False
                 continue
-            exit_ = await child.exited
+            exit_ = await asyncio.shield(child.exited)
             if exit_.code == 0:
                 self._record_success(sandbox_id)
             elif not await self._failed(sandbox_id, f"drain worker exit {exit_.code} signal {exit_.signal}"):
