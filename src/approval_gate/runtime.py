@@ -1,4 +1,4 @@
-"""Runtime requirements, checked at startup and recorded as evidence in CI (ADR 008, architecture section 10).
+"""Runtime requirements, checked at startup and printed as JSON in CI (ADR 008, architecture section 10).
 
 The pinned interpreter is a uv-managed standalone CPython 3.12 build. Its bundled ``libsqlite3`` must be
 at least 3.37 (``STRICT`` tables). The pidfd primitives are reported, not required here: the supervisor
@@ -42,11 +42,12 @@ class RuntimeReport:
         return self.pidfd_open and self.pidfd_send_signal and self.waitid_p_pidfd
 
 
-def parse_version(text: str) -> tuple[int, int, int]:
+def parse_version(text: str) -> tuple[int, ...]:
+    """``3.50.4`` or a four-part sub-patch release such as ``3.45.3.1``; anything else is refused."""
     parts = text.split(".")
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
-        raise RuntimeRequirementError(f"unrecognised SQLite version {text!r}")
-    return int(parts[0]), int(parts[1]), int(parts[2])
+    if len(parts) not in (3, 4) or not all(p.isascii() and p.isdigit() for p in parts):
+        raise RuntimeRequirementError(f"unrecognised version {text!r}")
+    return tuple(int(p) for p in parts)
 
 
 def compile_options() -> list[str]:
@@ -74,7 +75,10 @@ def require(rep: RuntimeReport) -> None:
     """Raise unless the runtime meets the fixed requirements."""
     if rep.implementation != "CPython":
         raise RuntimeRequirementError(f"needs CPython, found {rep.implementation}")
-    major, minor, _ = (int(p) for p in rep.python.split(".")[:3])
+    try:
+        major, minor = (int(p) for p in rep.python.split(".")[:2])
+    except ValueError as exc:
+        raise RuntimeRequirementError(f"unrecognised Python version {rep.python!r}") from exc
     if (major, minor) != PYTHON_SERIES:
         raise RuntimeRequirementError(f"needs Python {PYTHON_SERIES[0]}.{PYTHON_SERIES[1]}, found {rep.python}")
     if parse_version(rep.sqlite_version) < MIN_SQLITE:
@@ -84,7 +88,18 @@ def require(rep: RuntimeReport) -> None:
 
 
 def wal_supported(directory: Path) -> bool:
-    """Open a scratch database in ``directory`` and confirm WAL mode and STRICT typing take effect."""
+    """Open a scratch database in ``directory`` and confirm WAL mode and STRICT typing take effect.
+
+    Any failure to create or use the scratch database (a missing or read-only directory, a filesystem without
+    WAL support) is reported as False, never as an exception.
+    """
+    try:
+        return _wal_probe(directory)
+    except (OSError, sqlite3.Error):
+        return False
+
+
+def _wal_probe(directory: Path) -> bool:
     with tempfile.TemporaryDirectory(dir=directory) as scratch:
         conn = sqlite3.connect(Path(scratch) / "probe.db", isolation_level=None)
         try:

@@ -30,9 +30,41 @@ def test_unthreadsafe_sqlite_is_refused() -> None:
         runtime.require(rep)
 
 
-def test_malformed_version_is_refused() -> None:
+@pytest.mark.parametrize("text", ["3.37", "3.37.x", "3.\u00b2.0", "3.37.0.1.2", ""])
+def test_malformed_version_is_refused(text: str) -> None:
     with pytest.raises(runtime.RuntimeRequirementError):
-        runtime.parse_version("3.37")
+        runtime.parse_version(text)
+
+
+def test_four_part_sqlite_versions_are_read() -> None:
+    assert runtime.parse_version("3.45.3.1") == (3, 45, 3, 1)
+    runtime.require(replace(runtime.report(), sqlite_version="3.45.3.1"))
+
+
+def test_other_implementations_are_refused() -> None:
+    with pytest.raises(runtime.RuntimeRequirementError, match="CPython"):
+        runtime.require(replace(runtime.report(), implementation="PyPy"))
+
+
+@pytest.mark.parametrize("version", ["3.12.0rc1", "3", "x.y"])
+def test_odd_python_versions_are_refused_not_crashed(version: str) -> None:
+    rep = replace(runtime.report(), python=version)
+    if version == "3.12.0rc1":
+        runtime.require(rep)  # a 3.12 pre-release is still the 3.12 series
+    else:
+        with pytest.raises(runtime.RuntimeRequirementError):
+            runtime.require(rep)
+
+
+def test_wal_probe_on_a_missing_directory_is_false(tmp_path: Path) -> None:
+    assert runtime.wal_supported(tmp_path / "absent") is False
+
+
+def test_cli_exits_nonzero_when_the_wal_directory_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert runtime.main(["--wal-dir", str(tmp_path / "absent")]) == 1
+    assert '"wal_on_dir": false' in capsys.readouterr().out
 
 
 def test_report_names_the_loaded_sqlite() -> None:

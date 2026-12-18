@@ -63,8 +63,6 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
-        env:
-          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
 
@@ -79,8 +77,6 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
-        env:
-          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
       - run: uv run --locked mypy
 
   tests:
@@ -93,10 +89,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+      - name: Install gitleaks (pinned, checksum verified), used by the history-script tests
+        run: scripts/ci/install-gitleaks.sh
       - run: uv sync --locked
-        env:
-          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
-      - name: Record the runtime (Python, SQLite build, pidfd, WAL on the runner's filesystem)
+      - name: Print the runtime (Python, SQLite build, pidfd, WAL on the runner's filesystem)
         run: uv run --locked python -m approval_gate.runtime --wal-dir "$RUNNER_TEMP"
       - name: Workflow rules
         run: uv run --locked python -m tools.check_workflows
