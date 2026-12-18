@@ -18,6 +18,7 @@ packages = ["src/approval_gate"]
 [tool.uv]
 required-version = "==0.9.26"
 python-preference = "only-managed"
+python-downloads-json-url = "toolchain/python-downloads.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
