@@ -127,6 +127,9 @@ try {
   await page.waitForSelector('.console');
   if (!(await clickText(page, 'Start the demo'))) errors.push('no Start the demo button');
   await page.waitForFunction(() => document.querySelector('.console')?.dataset.phase === 'live', { timeout: 15000 });
+  // "Start the demo" says its own note after its first reads, which can come well after the console turns live; a link
+  // opened before then would have its note replaced, so the links wait for the start to finish.
+  await page.waitForFunction(() => /^Sandbox \S+ created with generation \d+\.$/.test(document.querySelector('.story-note')?.textContent ?? ''), { timeout: 15000 });
   await wait(800);
   const requests = [];
   page.on('request', (r) => requests.push({ method: r.method(), url: r.url().replace(/^https?:\/\/[^/]+/, ''), body: r.postData() ?? null }));
