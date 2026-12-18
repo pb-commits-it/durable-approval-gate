@@ -16,6 +16,7 @@ import pytest
 
 from approval_gate import config, db
 from approval_gate import coordinator as coordinator_module
+from approval_gate import pow as pow_module
 from approval_gate.app import API, PREFIX
 from tests.contract.conftest import ORIGIN, Stack
 
@@ -303,6 +304,14 @@ def solve(nonce: str, bits: int) -> str:
         i += 1
 
 
+def miss(nonce: str, bits: int) -> str:
+    """A solution that certainly doesn't solve the challenge (a fixed wrong guess solves 1 time in 2**bits)."""
+    i = 0
+    while pow_module.solves(nonce, f"wrong-{i}", bits):
+        i += 1
+    return f"wrong-{i}"
+
+
 def tunable(monkeypatch: pytest.MonkeyPatch, name: str, value: int) -> None:
     monkeypatch.setattr(config, name, config.Tunable(name.lower(), value, "test", "test"))
 
@@ -319,7 +328,7 @@ async def test_proof_of_work_above_the_watermark_and_queued_leases(
     challenge = await b.post("/demo-lease")
     assert challenge.status_code == 401 and challenge.json()["error"] == "proof_of_work_required"
     ch = challenge.json()["challenge"]
-    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{ch['nonce']}:not-it"})
+    wrong = await b.post("/demo-lease", headers={"X-Field-Proof": f"{ch['nonce']}:{miss(ch['nonce'], ch['bits'])}"})
     assert wrong.status_code == 401  # and that nonce is spent
     ch = wrong.json()["challenge"]
     proof = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
@@ -712,3 +721,38 @@ async def test_a_session_registry_failure_is_503_json(stack: Stack, monkeypatch:
     r = await stack.get("/sandbox")
     assert r.status_code == 503 and r.json()["error"] == "storage_unavailable"
     assert r.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("slots", [1, 4])
+async def test_a_double_submitted_lease_request_starts_one_lease(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, slots: int
+) -> None:
+    tunable(monkeypatch, "POW_WATERMARK", 1_000)
+    s = await make_stack(demo_slots=slots, spawn_delay_s=0.02, name=f"double-{slots}")
+    await s.start()
+    one, two = await asyncio.gather(s.post("/demo-lease"), s.post("/demo-lease"))
+    assert sorted((one.status_code, two.status_code)) == [200, 409]
+    refused = one if one.status_code == 409 else two
+    assert refused.json()["error"] == "lease_already_active"
+    view = (await s.get("/worker")).json()
+    assert view["lease"]["state"] == "active" and view["worker"] is not None
+    assert (await s.post("/worker/kill")).status_code == 202  # the visitor still owns the worker that started
+
+
+async def test_replaying_a_queued_request_spends_no_proof(
+    make_stack: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunable(monkeypatch, "POW_BITS", 8)
+    host = await make_stack(demo_slots=1, forwarded=True, name="replay-proof")
+    a, b, c = host.visitor("198.51.100.7"), host.visitor("203.0.113.9"), host.visitor("192.0.2.33")
+    for v in (a, b, c):
+        await v.start()
+    assert (await a.post("/demo-lease")).status_code == 200
+    ch = (await b.post("/demo-lease")).json()["challenge"]
+    first = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
+    assert (await b.post("/demo-lease", headers=first)).status_code == 202  # queued, proof spent
+    ch = (await c.post("/demo-lease")).json()["challenge"]
+    second = {"X-Field-Proof": f"{ch['nonce']}:{solve(ch['nonce'], ch['bits'])}"}
+    replay = await b.post("/demo-lease", headers=second)  # b's replay carries c's proof
+    assert replay.status_code == 202 and replay.json()["lease"]["state"] == "queued"
+    assert (await c.post("/demo-lease", headers=second)).status_code == 202  # the replay didn't spend it

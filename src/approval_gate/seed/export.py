@@ -1,4 +1,4 @@
-"""Write the static first view, ``seed/v1/initial.json``: the queue before any sandbox exists (D7, N-01).
+"""Write the static first view, ``seed/v1/initial.json``: the queue before any sandbox exists (D7).
 
 nginx serves it outside ``auth_request``; reading it creates nothing. It holds only the synthetic seed: accounts,
 order lines and the example proposals with what policy v1 would do with each. Nothing in it has run.

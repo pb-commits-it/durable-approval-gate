@@ -593,3 +593,24 @@ async def test_promotion_is_fair_across_prefixes_on_every_start(tmp_path: Path) 
     states = {n: c.lease(boxes[n].sandbox_id).state for n in ("a1", "a2", "b1")}  # type: ignore[union-attr]
     assert states == {"a1": "active", "a2": "queued", "b1": "active"}  # one each, not both to net-a
     await c.stop()
+
+
+async def test_a_restart_that_loses_to_a_closure_leaves_no_worker(tmp_path: Path) -> None:
+    sup = InProcessSupervisor()
+    c = make(tmp_path, sup)
+    s, _ = await c.create_sandbox("h")
+    await c.start_demo(s)
+    await c.kill(s)
+    real_spawn = sup.spawn
+
+    async def spawn_then_close(*args: object) -> object:
+        child = await real_spawn(*args)  # type: ignore[arg-type]
+        with c._write() as w:
+            w.execute("UPDATE sandbox SET status = 'closing' WHERE sandbox_id = ?", (s.sandbox_id,))
+        return child
+
+    sup.spawn = spawn_then_close  # type: ignore[method-assign,assignment]
+    with pytest.raises(AdmissionRefused, match="closing"):
+        await c.restart(s)
+    assert sup.live(s.sandbox_id, 1, "demo") is None
+    await c.stop()
