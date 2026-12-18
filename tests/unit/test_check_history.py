@@ -88,3 +88,8 @@ def test_a_real_sha_with_a_trailing_newline_is_refused_by_the_argument_check(rep
     ):
         result = run(repo, **env)
         assert result.returncode == 1 and "is not a 40-hex commit SHA" in result.stdout
+
+
+def test_uppercase_hex_is_refused_whatever_the_locale(repo: Path) -> None:
+    result = run(repo, EVENT="push", PUSH_AFTER="A" * 40, LC_ALL="en_US.UTF-8")
+    assert result.returncode == 1 and "is not a 40-hex commit SHA" in result.stdout
