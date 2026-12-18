@@ -10,7 +10,9 @@ CREATE TABLE meta (
   visitor_deadline TEXT NOT NULL,
   admission_closed INTEGER NOT NULL DEFAULT 0 CHECK (admission_closed IN (0, 1)),
   closure_id TEXT, closure_reason TEXT CHECK (closure_reason IN ('reset', 'expiry', 'schema_cutover')),
-  closed_at TEXT
+  closed_at TEXT,
+  CHECK ((admission_closed = 1) = (closure_id IS NOT NULL AND closure_reason IS NOT NULL AND closed_at IS NOT NULL)),
+  CHECK (admission_closed = 1 OR (closure_id IS NULL AND closure_reason IS NULL AND closed_at IS NULL))
 ) STRICT;
 
 CREATE TABLE account (account_id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
@@ -182,7 +184,7 @@ WHEN NEW.state = 'Applied' AND NOT (
   AND EXISTS (SELECT 1 FROM reservation WHERE action_id = NEW.action_id AND status = 'consumed'))
 BEGIN SELECT RAISE(ABORT, 'applied_needs_receipt_entry_and_consumed_reservation'); END;
 CREATE TRIGGER action_conflict_is_complete BEFORE UPDATE ON action
-WHEN NEW.state = 'DomainConflict' AND NOT (
+WHEN NEW.state = 'DomainConflict' AND NOT (NEW.reason IS NOT NULL AND
   EXISTS (SELECT 1 FROM receipt WHERE action_id = NEW.action_id AND settlement_status = 'rejected_domain_conflict')
   AND NOT EXISTS (SELECT 1 FROM ledger_entry WHERE action_id = NEW.action_id)
   AND EXISTS (SELECT 1 FROM reservation WHERE action_id = NEW.action_id AND status = 'released'))
@@ -202,6 +204,10 @@ WHEN NOT EXISTS (SELECT 1 FROM action a WHERE a.action_id = NEW.action_id AND a.
   AND ((a.operation = 'credit' AND NEW.kind = 'credit') OR (a.operation = 'return_credit' AND NEW.kind = 'return')))
   OR NEW.status IS NOT 'live' OR NEW.settled_at IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'reservation_must_match_waiting_action'); END;
+CREATE TRIGGER reservation_line_on_account BEFORE INSERT ON reservation
+WHEN (SELECT account_id FROM order_line WHERE line_id = NEW.line_id)
+  IS NOT (SELECT account_id FROM action WHERE action_id = NEW.action_id)
+BEGIN SELECT RAISE(ABORT, 'line_not_on_account'); END;
 CREATE TRIGGER reservation_needs_open_admission BEFORE INSERT ON reservation
 WHEN (SELECT admission_closed FROM meta WHERE id = 1) IS NOT 0
 BEGIN SELECT RAISE(ABORT, 'admission_closed'); END;
@@ -215,6 +221,7 @@ WHEN (SELECT credited_cents FROM order_line WHERE line_id = NEW.line_id)
 BEGIN SELECT RAISE(ABORT, 'exceeds_refundable_amount'); END;
 CREATE TRIGGER reservation_settles_once BEFORE UPDATE ON reservation
 WHEN NOT (OLD.status = 'live' AND NEW.status IN ('consumed', 'released') AND NEW.settled_at IS NOT NULL)
+  OR (SELECT state FROM action WHERE action_id = NEW.action_id) IS NOT 'Approved'
   OR NEW.action_id IS NOT OLD.action_id OR NEW.line_id IS NOT OLD.line_id OR NEW.kind IS NOT OLD.kind
   OR NEW.amount_cents IS NOT OLD.amount_cents OR NEW.created_at IS NOT OLD.created_at
 BEGIN SELECT RAISE(ABORT, 'reservation_settles_once'); END;

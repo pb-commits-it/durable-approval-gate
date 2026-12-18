@@ -38,8 +38,7 @@ def problems(tmp_path: Path, text: str) -> list[str]:
 def test_repository_workflows_and_actions_pass() -> None:
     files = check_workflows.default_files(ROOT)
     assert files
-    seen: set[Path] = set()
-    assert [p for f in files for p in check_workflows.check(f, ROOT, seen)] == []
+    assert check_workflows.main([str(f) for f in files]) == 0
 
 
 def test_a_clean_workflow_passes(tmp_path: Path) -> None:
@@ -70,17 +69,17 @@ def job_line(extra: str) -> Change:
         (lambda t: t.replace("  pull_request:", "  workflow_run:"), "workflow_run"),
         (
             lambda t: t.replace("on:\n  pull_request:\n", '"on": push\non:\n  pull_request_target:\n'),
-            "exactly one",
+            "duplicate key",
         ),
         (lambda t: t.replace("on:\n  pull_request:\n", ""), "exactly one"),
         (lambda t: t.replace("on:\n  pull_request:\n", "on:\n"), "empty or malformed"),
         # permissions
         (lambda t: t.replace("permissions:\n  contents: read\n", ""), "top-level permissions"),
         (lambda t: t.replace("contents: read", "contents: write"), "top-level permissions"),
-        (job_line("    permissions: write-all\n"), "mapping of read or none"),
-        (job_line("    permissions: read-all\n"), "mapping of read or none"),
-        (job_line("    permissions:\n      contents: write\n"), "mapping of read or none"),
-        (job_line("    permissions:\n      id-token: write\n"), "mapping of read or none"),
+        (job_line("    permissions: write-all\n"), "may only narrow"),
+        (job_line("    permissions: read-all\n"), "may only narrow"),
+        (job_line("    permissions:\n      contents: write\n"), "may only narrow"),
+        (job_line("    permissions:\n      id-token: write\n"), "may only narrow"),
         # runners
         (
             lambda t: t.replace("runs-on: ubuntu-22.04", "runs-on: [self-hosted, linux]"),
@@ -107,6 +106,85 @@ def job_line(extra: str) -> Change:
 def test_each_rule_fails_its_bad_case(tmp_path: Path, change: Change, expected: str) -> None:
     found = problems(tmp_path, change(GOOD))
     assert any(expected in p for p in found), found
+
+
+ROUND_2 = [
+    # YAML 1.1 booleans and duplicate keys must not hide a job (R2-01)
+    (
+        GOOD.replace(
+            "jobs:\n  test:",
+            "jobs:\n  yes:\n    runs-on: self-hosted\n    permissions: write-all\n    steps:\n"
+            "      - uses: actions/checkout@v4\n  on:\n    runs-on: ubuntu-22.04\n    steps: []\n  test:",
+        ),
+        "self-hosted",
+    ),
+    (
+        GOOD.replace("jobs:\n  test:", "jobs:\n  test:\n    runs-on: self-hosted\n    steps: []\n  test:"),
+        "duplicate key",
+    ),
+    (
+        GOOD.replace("jobs:\n", "base: &b {runs-on: ubuntu-22.04}\njobs:\n  merged:\n    <<: *b\n    steps: []\n"),
+        "merge keys",
+    ),
+    # decoded secrets (R2-02)
+    (
+        GOOD.replace("echo ${{ secrets.GITHUB_TOKEN }}", '"echo ${{ s\\x65crets.DEPLOY_KEY }}"'),
+        "secrets context",
+    ),
+    (
+        GOOD + f'  call:\n    uses: o/r/.github/workflows/x.yml@{SHA}\n    "s\\x65crets": inherit\n',
+        "passes secrets",
+    ),
+    # job permissions may only narrow (R2-04)
+    (job_line("    permissions:\n      contents: read\n      packages: read\n")(GOOD), "may only narrow"),
+    (job_line("    permissions: null\n")(GOOD), "may only narrow"),
+    (job_line("    services: null\n")(GOOD), "services must be"),
+    # steps must be a list (R2-03)
+    (
+        GOOD.replace("    steps:\n      - uses", "    steps: null\n    x:\n      - uses"),
+        "steps must be a list",
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), ROUND_2)
+def test_round_two_bypasses_fail(tmp_path: Path, text: str, expected: str) -> None:
+    found = problems(tmp_path, text)
+    assert any(expected in p for p in found), found
+
+
+def test_a_decoy_action_with_workflow_keys_is_still_an_action(tmp_path: Path) -> None:
+    decoy = (
+        "on: push\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-22.04\n    steps: []\n"
+        "runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n"
+    )
+    write(tmp_path, decoy, ".github/actions/decoy/action.yml")
+    via_step = GOOD.replace(f"actions/checkout@{SHA}", "./.github/actions/decoy")
+    found = problems(tmp_path, via_step)
+    assert any("may not have 'on' or 'jobs'" in p for p in found) and any("checkout@v4" in p for p in found)
+    direct = check_workflows.check(tmp_path / ".github/actions/decoy/action.yml", tmp_path)
+    assert any("checkout@v4" in p for p in direct)
+
+
+def test_docker_actions_need_a_digest_pinned_image(tmp_path: Path) -> None:
+    write(tmp_path, "runs:\n  using: docker\n  image: Dockerfile\n", "a/action.yml")
+    assert any("digest-pinned" in p for p in check_workflows.check(tmp_path / "a/action.yml", tmp_path))
+    write(tmp_path, f"runs:\n  using: docker\n  image: docker://alpine@{DIGEST}\n", "b/action.yml")
+    assert check_workflows.check(tmp_path / "b/action.yml", tmp_path) == []
+    write(tmp_path, "runs:\n  using: bash\n", "c/action.yml")
+    assert any("not allowed" in p for p in check_workflows.check(tmp_path / "c/action.yml", tmp_path))
+
+
+def test_a_workflow_reference_cycle_fails(tmp_path: Path) -> None:
+    write(tmp_path, GOOD + "  call:\n    uses: ./.github/workflows/b.yml\n", ".github/workflows/a.yml")
+    write(tmp_path, GOOD + "  call:\n    uses: ./.github/workflows/a.yml\n", ".github/workflows/b.yml")
+    found = check_workflows.check(tmp_path / ".github/workflows/a.yml", tmp_path)
+    assert any("reference cycle" in p for p in found)
+
+
+def test_default_files_skip_virtualenvs(tmp_path: Path) -> None:
+    write(tmp_path, "runs:\n  using: composite\n  steps: []\n", ".venv/lib/x/action.yml")
+    assert check_workflows.default_files(tmp_path) == []
 
 
 def test_digest_pinned_containers_pass(tmp_path: Path) -> None:

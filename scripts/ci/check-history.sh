@@ -5,8 +5,9 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 zero=0000000000000000000000000000000000000000
 
-sha() {  # sha NAME VALUE [allow-zero]: a full 40-hex commit id, and not all zeros unless allowed
-  printf '%s' "$2" | grep -Eq '^[0-9a-f]{40}$' || { echo "FAIL: $1 is not a 40-hex commit SHA"; exit 1; }
+sha() {  # sha NAME VALUE [allow-zero]: exactly 40 lowercase hex characters, and not all zeros unless allowed
+  case "$2" in *[!0-9a-f]*|"") echo "FAIL: $1 is not a 40-hex commit SHA"; exit 1 ;; esac
+  [ "${#2}" -eq 40 ] || { echo "FAIL: $1 is not a 40-hex commit SHA"; exit 1; }
   if [ "$2" = "$zero" ] && [ "${3:-}" != allow-zero ]; then echo "FAIL: $1 is the zero SHA"; exit 1; fi
 }
 
