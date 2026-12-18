@@ -1,0 +1,43 @@
+# Durable approval gate
+
+**Demo · fictional client · synthetic data.**
+
+An agent proposes a credit. A person approves it. You kill the worker that was about to post it. Nothing is lost and nothing is posted twice.
+
+That is the whole demo. The support desk of Cotter & Key, a fictional parts distributor, gets credit and return proposals from an agent reading support tickets. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. Once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service, and it ends in exactly one receipt: applied once to the synthetic ledger, or refused with a reason and no ledger change.
+
+## Status
+
+In development. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals are fixed examples written for this demo; no model runs anywhere in it.
+
+## What's real and what's an example
+
+| Real, when the service runs | Example |
+|---|---|
+| The gate, the policy, reservations, approvals, worker processes, `SIGKILL` and restart, the ledger, receipts and the event log | The agent's proposals: fixed example runs, labelled "Example proposals" |
+
+Every account, order, amount and ticket is synthetic, generated from fixed seeds.
+
+## Run the checks
+
+```sh
+uv sync --locked
+uv run --locked ruff check . && uv run --locked mypy && uv run --locked pytest
+uv run --locked python -m approval_gate.runtime   # the interpreter and SQLite build this would run on
+```
+
+Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped.
+
+## How it holds
+
+The depth, for readers who want it, is in [`docs/adr/`](docs/adr/README.md):
+
+- one coordinator process supervises workers through Linux pidfds, with no fallback (D1, D5);
+- an approval reserves capacity in the same SQLite transaction that records it (D2);
+- a worker settles each approval into one unique receipt in one transaction; there is no in-between state to get stuck in (D3);
+- SQLite triggers hold the invariants the code isn't trusted with alone;
+- reset and expiry close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
+
+## Repository guardrails
+
+`.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` are installed from `field-kit`. They check the commit identity and attribution locally; CI runs the same history check on every pull request.
