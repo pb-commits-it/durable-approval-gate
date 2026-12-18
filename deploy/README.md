@@ -12,6 +12,6 @@
 | `sysusers.d/field-durable-approval-gate.conf` | the service's own user and group, and its `field-health` membership |
 | `nginx/durable-approval-gate.conf` | project 7's locations inside the field host's server block |
 
-`@NAME@` placeholders are measured values (ADR 0014), filled in at G-DEPLOY from measurements: memory, tasks, descriptors, OOM preference, watchdog and tick interval. Until then they are **to be measured**.
+`@NAME@` placeholders are values still to be measured (ADR 0014), filled in at G-DEPLOY from measurements: memory, tasks, descriptors, OOM preference, watchdog and tick interval. Until then they are **to be measured**.
 
 Checks that need the real host are listed in ADR 0019 and wait for G-DEPLOY's preflight: `systemd-analyze verify` on the pinned systemd, the socket's group and mode after an nginx reload (N-02), and the effective cgroup and OOM settings.
