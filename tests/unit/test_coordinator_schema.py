@@ -89,3 +89,15 @@ def test_a_lease_deadline_moves_only_when_it_starts(conn: sqlite3.Connection) ->
     conn.execute("UPDATE demo_lease SET state = 'active', deadline = 'd2' WHERE lease_id = 'l1'")
     with pytest.raises(sqlite3.IntegrityError, match="lease_deadline_is_fixed"):
         conn.execute("UPDATE demo_lease SET deadline = 'd3' WHERE lease_id = 'l1'")
+
+
+def test_leases_are_permanent_and_move_forward(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix, state, deadline,"
+        " created_at) VALUES ('l1', 's', 1, 'a', 'p', 'active', 'd', 'x')"
+    )
+    conn.execute("UPDATE demo_lease SET state = 'ended' WHERE lease_id = 'l1'")
+    with pytest.raises(sqlite3.IntegrityError, match="lease_state_moves_forward_only"):
+        conn.execute("UPDATE demo_lease SET state = 'active' WHERE lease_id = 'l1'")
+    with pytest.raises(sqlite3.IntegrityError, match="leases_are_permanent"):
+        conn.execute("DELETE FROM demo_lease")

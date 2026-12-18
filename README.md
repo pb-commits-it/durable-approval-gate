@@ -85,3 +85,7 @@ Tests that need Linux (pidfd) are skipped by name on other systems and reported 
 ## Repository guardrails
 
 `.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` come from `field-kit` and check the commit identity and attribution locally. CI runs the same history check, a secret scan, lint, types, tests, the wheel build and the Linux kill-test matrix, every action pinned to a commit.
+
+## Licence
+
+The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.
