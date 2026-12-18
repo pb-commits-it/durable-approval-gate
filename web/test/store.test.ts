@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { Api } from '../src/lib/api';
 import type { ApiEvent } from '../src/lib/model';
-import { ConsoleStore, plan } from '../src/lib/store';
+import { ConsoleStore, REASONS, plan } from '../src/lib/store';
 import { parseSeed } from '../src/lib/seed';
 import { alerts, story, view } from '../src/lib/story';
 
@@ -153,6 +153,24 @@ describe('the console store', () => {
     await store.startWorker();
     expect(n).toBe(2);
     expect(store.s.notice?.text).toBe('No demo slot is free, so your worker is queued. It starts when a slot frees.');
+  });
+
+  test("a lease refused for the address's lease budget says why in plain words", async () => {
+    const routes = base();
+    routes['POST api/v1/demo-lease'] = () => [429, { error: 'address_lease_budget' }];
+    const { store } = make(routes);
+    await store.start();
+    await store.startWorker();
+    expect(store.s.notice?.text).toBe(
+      'No worker started: another session from this address already holds a worker lease; try again when it ends (429 address_lease_budget).',
+    );
+  });
+
+  test('every lease refusal the service sends without a detail has plain words', () => {
+    // The service sends these codes from demo-lease and worker/restart with no detail of its own (app.py).
+    for (const code of ['address_lease_budget', 'prefix_lease_budget', 'queue_full', 'restart_budget', 'stopping', 'lease_already_active', 'no_active_lease', 'lease_expired', 'worker_already_running']) {
+      expect(REASONS[code], code).toMatch(/^[a-z]/);
+    }
   });
 
   test('where worker controls are unavailable, the story says so plainly and offers no worker', async () => {
