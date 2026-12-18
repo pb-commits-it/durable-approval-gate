@@ -76,9 +76,7 @@ def require(rep: RuntimeReport) -> None:
         raise RuntimeRequirementError(f"needs CPython, found {rep.implementation}")
     major, minor, _ = (int(p) for p in rep.python.split(".")[:3])
     if (major, minor) != PYTHON_SERIES:
-        raise RuntimeRequirementError(
-            f"needs Python {PYTHON_SERIES[0]}.{PYTHON_SERIES[1]}, found {rep.python}"
-        )
+        raise RuntimeRequirementError(f"needs Python {PYTHON_SERIES[0]}.{PYTHON_SERIES[1]}, found {rep.python}")
     if parse_version(rep.sqlite_version) < MIN_SQLITE:
         raise RuntimeRequirementError(f"needs SQLite >= 3.37.0 for STRICT tables, found {rep.sqlite_version}")
     if "THREADSAFE=0" in rep.sqlite_compile_options:
@@ -105,9 +103,7 @@ def wal_supported(directory: Path) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check and print the runtime this service would run on.")
-    parser.add_argument(
-        "--wal-dir", type=Path, help="also confirm WAL mode works on this directory's filesystem"
-    )
+    parser.add_argument("--wal-dir", type=Path, help="also confirm WAL mode works on this directory's filesystem")
     ns = parser.parse_args(argv)
     rep = report()
     result: dict[str, object] = {**asdict(rep), "pidfd_available": rep.pidfd_available}

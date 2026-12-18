@@ -10,7 +10,14 @@ requires-python = "==3.12.*"
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff==0.17.8", "mypy==2.5.0", "pytest==9.2.0", "PyYAML==6.0.5", "types-PyYAML==6.0.12.20261217"]
+dev = [
+    "ruff==0.17.8",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "PyYAML==6.0.5",
+    "types-PyYAML==6.0.12.20261217",
+    "hypothesis==6.177.1",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/approval_gate"]
@@ -27,12 +34,13 @@ markers = [
 ]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py312"
 extend-exclude = ["python/fieldkit", "scripts/guardrails.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+allowed-confusables = ["×"]
 
 [tool.mypy]
 strict = true
