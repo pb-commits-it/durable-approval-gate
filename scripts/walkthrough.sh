@@ -29,6 +29,10 @@ web=""
 if [ -f web/package.json ]; then
   (cd web && npm ci --ignore-scripts --silent && npm run --silent build)
   "$python" -m approval_gate.seed.export web/dist/seed/v1/initial.json >/dev/null
+  # The Proof screen reads this summary, computed from the committed receipts (proof/README.md).
+  if [ -d proof/receipts ] && [ -f tools/proof.py ]; then
+    "$python" -m tools.proof proof/receipts web/dist/proof/approval-gate.proof.v1.json >/dev/null
+  fi
   web="--web-dir web/dist"
 fi
 echo "Local run on http://localhost:$port/support/durable-approval-gate/ (loopback only). Ctrl-C stops it."
