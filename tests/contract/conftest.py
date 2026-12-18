@@ -56,9 +56,15 @@ async def make_stack(tmp_path: Path) -> AsyncIterator[Callable[..., object]]:
     made: list[Stack] = []
 
     async def make(
-        *, pidfd: bool = True, demo_slots: int = 4, forwarded: bool = False, address: str = "", name: str = "a"
+        *,
+        pidfd: bool = True,
+        demo_slots: int = 4,
+        forwarded: bool = False,
+        address: str = "",
+        name: str = "a",
+        spawn_delay_s: float = 0.0,
     ) -> Stack:
-        sup = InProcessSupervisor(demo_slots=demo_slots)
+        sup = InProcessSupervisor(demo_slots=demo_slots, spawn_delay_s=spawn_delay_s)
         coord = Coordinator(tmp_path / name, supervisor=sup, workers_available=pidfd)  # as serve.py wires it
         sup.on_exit = coord.on_worker_exit
         coord.open()
