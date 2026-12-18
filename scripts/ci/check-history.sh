@@ -23,4 +23,5 @@ case "${EVENT:-}" in
     if [ "${PUSH_BEFORE:-$zero}" = "$zero" ]; then range="${PUSH_AFTER}"; else range="${PUSH_BEFORE}..${PUSH_AFTER}"; fi ;;
   *) echo "FAIL: unexpected event '${EVENT:-}'"; exit 1 ;;
 esac
-exec python3 "$here/../guardrails.py" history "$range"
+# GUARDRAILS_PYTHON is the environment scripts/setup-guardrail-tools.sh made (it has the font tools).
+exec "${GUARDRAILS_PYTHON:-python3}" "$here/../guardrails.py" history "$range"
