@@ -4,7 +4,7 @@
 
 An agent proposes a credit. A person approves it. You kill the worker that was about to post it. Nothing is lost and nothing is posted twice.
 
-That is the whole demo. The support desk of Cotter & Key, a fictional parts distributor, gets credit and return proposals from an agent reading support tickets. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. Once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service, and it ends in exactly one receipt: applied once to the synthetic ledger, or refused with a reason and no ledger change.
+That is the whole demo. The support desk of Cotter & Key, a fictional parts distributor, gets credit and return proposals from an agent reading support tickets. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. The design promise: once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service, and it ends in exactly one receipt, either applied once to the synthetic ledger or refused with a reason and no ledger change. The kill tests below exist to check that promise.
 
 ## Status
 
@@ -28,7 +28,7 @@ uv run --locked python -m approval_gate.runtime   # the interpreter and SQLite b
 
 Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped.
 
-## How it holds
+## How it's built to hold
 
 The depth, for readers who want it, is in [`docs/adr/`](docs/adr/README.md):
 
