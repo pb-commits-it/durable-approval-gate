@@ -134,6 +134,9 @@ jobs:
         env:
           KILLTEST_RECEIPTS: ${{ runner.temp }}/receipts
         run: uv run --locked pytest tests/killtest tests/local -ra --basetemp "$RUNNER_TEMP/killtest/pytest"
+      - name: Recompute the proof summary from these receipts (fails on an invalid receipt)
+        if: always()
+        run: uv run --locked python -m tools.proof "$RUNNER_TEMP/receipts" "$RUNNER_TEMP/receipts/summary/approval-gate.proof.v1.json"
       - name: Keep every receipt, failed runs included
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

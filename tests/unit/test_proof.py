@@ -1,0 +1,106 @@
+"""The proof page's numbers are recomputed from receipts; failed runs stay; nothing counts that isn't from CI."""
+
+import ast
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tools import proof
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def receipt(case: str = "K1", outcome: str = "pass", ci: bool = True, **extra: Any) -> dict[str, Any]:
+    r: dict[str, Any] = {
+        "schema": proof.SCHEMA,
+        "case": case,
+        "title": proof.CASES[case][0] if case in proof.CASES else "x",
+        "run_id": f"run-{case}-{outcome}-{ci}",
+        "started_at": "2026-01-01T00:00:00.000Z",
+        "finished_at": "2026-01-01T00:00:01.000Z",
+        "expected": proof.CASES[case][1] if case in proof.CASES else "settled",
+        "outcome": outcome,
+        "error": None if outcome == "pass" else "AssertionError: example",
+        "environment": {
+            "runtime": {"python": "3.12.12", "sqlite_version": "3.50.4"},
+            "kernel": "6.8.0",
+            "filesystem": "ext4",
+            "ci": {"url": "https://ci.example/runs/1"} if ci else {"url": None, "reason": "not a CI run"},
+        },
+        "acknowledged": ["A-1035"],
+        "invariant_violations": [] if outcome == "pass" else ["balance differs from its ledger sum: ACCT-1"],
+        "observations": [],
+    }
+    r.update(extra)
+    return r
+
+
+def write(tmp_path: Path, receipts: list[Any]) -> Path:
+    d = tmp_path / "receipts"
+    d.mkdir()
+    for i, r in enumerate(receipts):
+        (d / f"{i}.json").write_text(json.dumps(r) if not isinstance(r, str) else r)
+    return d
+
+
+def test_no_receipts_means_to_be_measured(tmp_path: Path) -> None:
+    out = tmp_path / "summary.json"
+    assert proof.main([str(tmp_path / "none"), str(out)]) == 0
+    s = json.loads(out.read_text())
+    assert s["status"] == "to be measured" and s["totals"]["runs"] == 0
+    assert {c["status"] for c in s["cases"]} == {"to be measured"} and len(s["cases"]) == len(proof.CASES)
+    text = out.read_text().lower()
+    assert "measured in" not in text and "verified" not in text and "live" not in text
+
+
+def test_failed_runs_are_kept_and_counted(tmp_path: Path) -> None:
+    d = write(tmp_path, [receipt("K1"), receipt("K1", "fail"), receipt("N1")])
+    s = proof.summarize(*proof.load(d))
+    k1 = next(c for c in s["cases"] if c["case"] == "K1")
+    assert (k1["runs"], k1["passed"], k1["failed"], k1["status"]) == (2, 1, 1, "failing")
+    assert k1["failures"][0]["invariant_violations"] == ["balance differs from its ledger sum: ACCT-1"]
+    assert s["totals"] == {"runs": 3, "passed": 2, "failed": 1, "acknowledged_approvals": 3, "invariant_violations": 1}
+    assert s["status"] == "from CI receipts"
+
+
+def test_receipts_not_from_ci_never_count(tmp_path: Path) -> None:
+    d = write(tmp_path, [receipt("K1", ci=False)])
+    s = proof.summarize(*proof.load(d))
+    assert s["status"] == "to be measured" and s["totals"]["runs"] == 0
+    assert s["not_ci"] == [{"case": "K1", "run_id": "run-K1-pass-False", "outcome": "pass", "reason": "not a CI run"}]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not json",
+        {"schema": proof.SCHEMA},
+        receipt("K9"),
+        receipt("K1", expected="refused"),
+        receipt("K1", invariant_violations=["x"]),
+        receipt("K1", error="Traceback"),
+        receipt("K1", outcome="skipped"),
+        receipt("K1", schema="other.v1"),
+    ],
+)
+def test_an_invalid_receipt_fails_the_build(tmp_path: Path, bad: Any) -> None:
+    d = write(tmp_path, [receipt("K1"), bad])
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    s = json.loads(out.read_text())
+    assert s["receipts"]["invalid"] == 1 and s["totals"]["runs"] == 1
+
+
+def test_every_matrix_case_is_on_the_proof_page() -> None:
+    """The kill-test matrix's markers and the proof page's case list are the same set, with the same expectations."""
+    tree = ast.parse((ROOT / "tests/killtest/test_matrix.py").read_text())
+    found: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "killtest":
+            kw = {k.arg: ast.literal_eval(k.value) for k in node.keywords}
+            cases = ["K2", "K3", "K4"] if kw["case"] == "K2-K4" else [kw["case"]]
+            for case in cases:
+                found[case] = kw["expected"]
+    assert found == {case: expected for case, (_, expected) in proof.CASES.items()}

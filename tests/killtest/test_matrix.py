@@ -297,7 +297,7 @@ async def test_r7_abandoned_past_expiry(harness: Harness) -> None:
 # ---- N: negative controls (must fail or be incomplete) ---------------------------------------------------------------
 
 
-@pytest.mark.killtest(case="N1", title="Kill with no live process", expected="incomplete")
+@pytest.mark.killtest(case="N1", title="Kill with no running process", expected="incomplete")
 async def test_n1_no_live_process(harness: Harness) -> None:
     c = harness.coordinator()
     s = await ready_demo(harness, c)
