@@ -8,17 +8,24 @@
 // It runs at 1440x900 and 390x844 (where the panels sit behind tabs; each read cycles through them). A mismatch must
 // last three reads (about 0.75 s) to count; shorter ones are listed as brief. Every screen also carries the three labels
 // and none of the claim words. The overview's illustration is read through a loop and at each stage held still.
+//
+// Each console run is a new visitor, and every visitor here comes from the same loopback address. The service lets one
+// address hold one demo lease at a time, and the first run ends with its generation-2 lease still held, so each console
+// run gets a server of its own with fresh state, as a visitor from another address would. With --base there is one
+// server, and the second console run's "Start a worker" is refused for that address's lease budget.
 import { clickText, flags, freshPage, launch, wait, writeJson } from './lib/browser.mjs';
 import { checkConsole, checkHero, checkLabels, tracker } from './lib/checks.mjs';
 import { consoleSnap, heroSnap, visibleText } from './lib/inpage.mjs';
 import { serverFor } from './lib/server.mjs';
-import { decide, workerControls } from './lib/walk.mjs';
+import { consoleSays, decide, workerControls } from './lib/walk.mjs';
 
 const f = flags();
 const only = f.only ? String(f.only).split(',') : ['console', 'hero', 'static'];
-const server = await serverFor({ backend: 'dev', ...f });
+const options = { backend: 'dev', ...f };
+const server = await serverFor(options);
 const browser = await launch();
 const results = [];
+const logOf = new Map(); // each result's server log
 const SIZES = [
   [1440, 900],
   [390, 844],
@@ -66,6 +73,15 @@ async function ticket(page, run) {
 }
 
 async function consoleRuns(w, h) {
+  const own = f.base ? server : await serverFor(options);
+  try {
+    await consoleRun(own, w, h);
+  } finally {
+    if (own !== server) await own.stop();
+  }
+}
+
+async function consoleRun(own, w, h) {
   const phone = w < 600;
   const tr = tracker();
   const { ctx, page, errors, serverErrors } = await freshPage(browser, { w, h });
@@ -73,7 +89,7 @@ async function consoleRuns(w, h) {
     await fn();
     await watch(page, tr, label, phone, ms);
   };
-  await page.goto(`${server.base}/support/durable-approval-gate/#/console`, { waitUntil: 'load' });
+  await page.goto(`${own.base}/support/durable-approval-gate/#/console`, { waitUntil: 'load' });
   await page.waitForSelector('.console');
   await watch(page, tr, 'seed view', phone, 750);
   await step('start the demo', async () => {
@@ -82,7 +98,7 @@ async function consoleRuns(w, h) {
   const controls = await workerControls(page);
   const press = (t) => async () => {
     await page.evaluate(() => document.getElementById('tab-gate')?.click());
-    if (!(await clickText(page, t))) throw new Error(`no enabled "${t}"`);
+    if (!(await clickText(page, t))) throw new Error(`no enabled "${t}" at ${w}x${h}; the console says: ${await consoleSays(page)}`);
   };
   if (controls) {
     await step('start a worker', press('Start a worker'), 4500);
@@ -117,7 +133,8 @@ async function consoleRuns(w, h) {
     await step('reset', () => page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Reset demo')?.click()), 6000);
   }
   const r = tr.done();
-  results.push({ screen: 'console', size: `${w}x${h}`, backend: server.backend, workerControls: controls, ...r, errors, serverErrors });
+  results.push({ screen: 'console', size: `${w}x${h}`, backend: own.backend, workerControls: controls, ...r, errors, serverErrors });
+  logOf.set(results.at(-1), own.log);
   await ctx.close();
 }
 
@@ -147,6 +164,7 @@ async function heroRuns(w, h) {
     }
   }
   results.push({ screen: 'hero', size: `${w}x${h}`, backend: server.backend, ...tr.done(), errors, serverErrors: [] });
+  logOf.set(results.at(-1), server.log);
   await ctx.close();
 }
 
@@ -167,6 +185,7 @@ async function staticRuns() {
   if (pr.status === 'to be measured' && (pr.results || pr.statusText !== 'Not run')) P.push(`proof says "${pr.statusText}" with ${pr.results} result cells while to be measured`);
   for (let k = 0; k < 3; k++) tr.note('proof', P);
   results.push({ screen: 'proof', size: '1440x900', backend: server.backend, ...tr.done(), errors, serverErrors: [] });
+  logOf.set(results.at(-1), server.log);
   await ctx.close();
 }
 
@@ -192,8 +211,18 @@ for (const r of results) {
   // A server error the console survived is the API's to fix, not a screen mismatch; it is listed, never hidden.
   for (const e of r.serverErrors) console.log(`   server error (the console kept a consistent screen): ${e}`);
 }
-if (results.some((r) => r.errors.length || r.serverErrors.length)) console.log(`server log (last 40 lines):\n${server.log.join('').split('\n').slice(-40).join('\n')}`);
+// A run's own server log is shown when that run had an error; runs that shared a server share its log.
+const logs = [...new Set(results.filter((r) => r.errors.length || r.serverErrors.length).map((r) => logOf.get(r)))].map((l) => l.join(''));
+for (const l of logs) console.log(`server log (last 40 lines):\n${l.split('\n').slice(-40).join('\n')}`);
 const reads = results.reduce((n, r) => n + r.reads, 0);
 console.log(`consistency · backend ${server.backend} · ${results.length} runs · ${reads} reads · ${results.reduce((n, r) => n + r.problems.length, 0)} mismatches`);
-writeJson(f.json, { tool: 'consistency', backend: server.backend, pass: bad === 0, reads, serverErrors: results.flatMap((r) => r.serverErrors), serverLog: results.some((r) => r.serverErrors.length) ? server.log.join('') : null, results });
+writeJson(f.json, {
+  tool: 'consistency',
+  backend: server.backend,
+  pass: bad === 0,
+  reads,
+  serverErrors: results.flatMap((r) => r.serverErrors),
+  serverLog: logs.length ? logs.join('\n') : null,
+  results,
+});
 process.exitCode = bad ? 1 : 0;

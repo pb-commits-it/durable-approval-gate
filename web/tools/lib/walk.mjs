@@ -22,9 +22,18 @@ export async function afterEvents(page, before, { quiet = 700, timeout = 10000 }
   return last;
 }
 
+/** What the console tells the visitor: its latest note and why each worker control is or isn't available. */
+export const consoleSays = (page) =>
+  page.evaluate(() =>
+    [document.querySelector('.story-note'), ...document.querySelectorAll('.ctl-why')]
+      .map((e) => e?.textContent?.trim())
+      .filter(Boolean)
+      .join(' | '),
+  );
+
 export async function press(page, text) {
   const before = await seqOf(page);
-  if (!(await clickText(page, text))) throw new Error(`no enabled "${text}" button`);
+  if (!(await clickText(page, text))) throw new Error(`no enabled "${text}" button; the console says: ${await consoleSays(page)}`);
   return before;
 }
 
