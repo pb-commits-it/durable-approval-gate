@@ -122,6 +122,12 @@ class Slots:
 OnExit = Callable[[Child, WorkerExit], Awaitable[None]]
 
 
+def launch(argv: Sequence[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
+    """Exec a fresh worker: stdin is the handshake pipe, stdout is discarded, stderr is the service's journal,
+    and every other descriptor is closed (``close_fds=True``), so no SQLite or listener descriptor is inherited."""
+    return subprocess.Popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, close_fds=True, env=env)
+
+
 class Supervisor:
     def __init__(
         self,
@@ -168,7 +174,7 @@ class Supervisor:
         instance_id = f"{'w' if kind == 'demo' else 'd'}-{secrets.token_hex(4)}"
         argv = [*self.worker_argv, "--ledger", str(ledger_path), "--instance", instance_id, "--mode", kind]
         env = self.worker_env if self.worker_env is not None else {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
-        popen = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, close_fds=True, env=env)
+        popen = launch(argv, env)
         try:
             pidfd = os.pidfd_open(popen.pid)
         except OSError:
