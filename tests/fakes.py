@@ -31,15 +31,21 @@ class FakeChild:
     exited: asyncio.Future[WorkerExit]
     task: asyncio.Task[None] | None = None
     why: str = "exited"
+    started_at: str = field(default_factory=utc_now)
     settled: list[str] = field(default_factory=list)
 
 
 class InProcessSupervisor:
     def __init__(self, *, demo_slots: int = 4, recovery_slots: int = 2) -> None:
+        self.on_exit: Any = None
+        self._tasks: set[asyncio.Task[None]] = set()
         self.slots = Slots(demo_slots, recovery_slots)
         self.registry: dict[tuple[str, int, Kind], FakeChild] = {}
         self.failing: set[str] = set()  # sandboxes whose drain workers exit 75
         self.spawned: list[FakeChild] = []
+
+    def starting(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> bool:
+        return False
 
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Any:
         return self.registry.get((sandbox_id, generation, kind))
@@ -51,12 +57,14 @@ class InProcessSupervisor:
         self.slots.acquire(kind)
         pid = next(_pids)
         with Ledger.open(ledger_path) as led:
-            run_id = led.record_worker_start(instance_id=f"f-{pid}", pid=pid, start_ticks=pid, now=utc_now())
+            run_id = led.record_worker_start(
+                instance_id=f"{'w' if kind == 'demo' else 'd'}-{pid}", pid=pid, start_ticks=pid, now=utc_now()
+            )
         child = FakeChild(
             sandbox_id,
             generation,
             kind,
-            f"f-{pid}",
+            f"{'w' if kind == 'demo' else 'd'}-{pid}",
             pid,
             pid,
             run_id,
@@ -95,6 +103,10 @@ class InProcessSupervisor:
         del self.registry[(child.sandbox_id, child.generation, child.kind)]
         self.slots.release(child.kind)
         child.exited.set_result(exit_)
+        if self.on_exit is not None:
+            task = asyncio.get_running_loop().create_task(self.on_exit(child, exit_))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
         return exit_
 
     async def kill(self, sandbox_id: str, generation: int, *, kind: Kind = "demo", why: str) -> WorkerExit:

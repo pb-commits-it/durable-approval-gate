@@ -35,7 +35,7 @@ from typing import Any, Literal, Protocol
 from . import config, db
 from .ledger import Ledger, utc_now
 from .seed import CLIENT_A, SeedData
-from .supervisor import Child, Kind, NoLiveWorker, PidfdUnavailable, SlotsFull, WorkerExit
+from .supervisor import Child, Kind, NoLiveWorker, PidfdUnavailable, SlotsFull, SupervisorError, WorkerExit
 
 Status = Literal["open", "closing", "inactive", "breaker_open", "quarantined"]
 
@@ -62,6 +62,8 @@ class SupervisorLike(Protocol):
     async def wait_exit(self, child: Child, timeout_ms: int | None = None) -> WorkerExit: ...
 
     def live(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> Child | None: ...
+
+    def starting(self, sandbox_id: str, generation: int, kind: Kind = "demo") -> bool: ...
 
     def wake(self, sandbox_id: str, generation: int) -> None: ...
 
@@ -462,10 +464,13 @@ class Coordinator:
             if running is not None:  # another drain of this generation is already at work
                 await running.exited
                 continue
+            if self.supervisor.starting(sandbox_id, g, "drain"):  # one is being started; wait for it
+                await asyncio.sleep(self.drain_backoff_ms / 1000)
+                continue
             try:
                 child = await self.supervisor.spawn(sandbox_id, g, "drain", path)
-            except SlotsFull:
-                await asyncio.sleep(self.drain_backoff_ms / 1000)
+            except (SlotsFull, SupervisorError):
+                await asyncio.sleep(self.drain_backoff_ms / 1000)  # no free slot, or a drain just started
                 continue
             except PidfdUnavailable as exc:
                 # No fallback (D5): without pidfd no worker can drain. Accepted work stays Approved.
@@ -623,6 +628,11 @@ class Coordinator:
         await self.promote_queued()
 
     async def promote_queued(self, *, now: str | None = None) -> int:
+        """Start workers for queued leases while demo slots are free, oldest first, one sandbox at a time.
+
+        Each lease is checked against its sandbox after the spawn, as ``start_demo`` does; one sandbox's failure
+        doesn't hold up the others.
+        """
         now = now or utc_now()
         started = 0
         with db.read(self.conn):
@@ -636,11 +646,20 @@ class Coordinator:
                 await self.supervisor.spawn(sandbox_id, g, "demo", self.ledger_path(sandbox_id, g))
             except SlotsFull:
                 break
+            except (db.StorageError, OSError, PidfdUnavailable, SupervisorError) as exc:
+                self.alarm("promotion_failed", sandbox_id, f"{type(exc).__name__}: {exc}")
+                continue
             with self._write() as c:
-                c.execute(
-                    "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'",
-                    (_plus(now, self.lease_s), lease_id),
-                )
+                updated = c.execute(
+                    "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'"
+                    " AND EXISTS (SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open'"
+                    " AND active_generation = ?)",
+                    (_plus(now, self.lease_s), lease_id, sandbox_id, g),
+                ).rowcount
+            if updated != 1:  # the lease ended or the sandbox began closing while the worker started
+                with contextlib.suppress(NoLiveWorker):
+                    await self.supervisor.kill(sandbox_id, g, kind="demo", why="lease no longer queued")
+                continue
             started += 1
         return started
 
@@ -668,7 +687,9 @@ class Coordinator:
         now = now or utc_now()
         current = self.check_admission(sandbox, now)
         lease = self._active_lease(current, now)
-        if self.supervisor.live(current.sandbox_id, lease.generation, "demo") is not None:
+        if self.supervisor.live(current.sandbox_id, lease.generation, "demo") is not None or self.supervisor.starting(
+            current.sandbox_id, lease.generation, "demo"
+        ):
             raise LeaseRefused("worker_already_running")
         return await self.supervisor.spawn(
             current.sandbox_id, lease.generation, "demo", self.ledger_path(current.sandbox_id, lease.generation)
@@ -682,7 +703,7 @@ class Coordinator:
         current = self.fresh(sandbox)
         g = current.active_generation
         lease = self.lease(current.sandbox_id)
-        if lease is not None and lease.state == "active" and lease.generation == g:
+        if lease is not None and lease.state == "active" and lease.generation == g and lease.deadline > utc_now():
             self.supervisor.wake(current.sandbox_id, g)
         elif current.status == "open":
             self._start_recovery(current.sandbox_id, g)
@@ -711,7 +732,7 @@ class Coordinator:
                         await self.supervisor.kill(s.sandbox_id, lease.generation, kind="demo", why="lease expired")
                 self._end_lease(s.sandbox_id, "expired")
                 done["expired_leases"] += 1
-                if s.status == "open":
+                if self.fresh(s).status == "open":
                     self._start_recovery(s.sandbox_id, lease.generation)  # its held approvals still settle
             if s.status == "breaker_open":
                 await self.retry_breaker(s.sandbox_id)
@@ -759,6 +780,8 @@ class Coordinator:
                     return f"{s.sandbox_id}: generation {g - 1} is recorded drained but its file disagrees"
         row = self.generation(s.sandbox_id, g)
         if row is None:
+            if g == 1 or s.status == "closing":
+                return f"{s.sandbox_id}: generation {g} has no record"
             return None  # advanced pointer, file not yet created: created lazily on the next admitted request
         path = self.ledger_path(s.sandbox_id, g)
         if row.file_state == "creating":
