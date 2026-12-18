@@ -54,11 +54,21 @@ class Challenges:
         self._open[challenge.nonce] = challenge
         return challenge
 
-    def redeem(self, nonce: str | None, solution: str | None) -> bool:
-        """True once for a live nonce with a valid solution; the nonce is spent either way."""
+    def take(self, nonce: str | None, solution: str | None) -> Challenge | None:
+        """Spend a live nonce. Its challenge comes back only if the solution is valid; the nonce is spent
+        either way, so one solution can't be used twice, even by two requests at once."""
         if not nonce or solution is None:
-            return False
+            return None
         challenge = self._open.pop(nonce, None)
         if challenge is None or challenge.expires_at <= time.monotonic():
-            return False
-        return solves(nonce, solution, challenge.bits)
+            return None
+        return challenge if solves(nonce, solution, challenge.bits) else None
+
+    def give_back(self, challenge: Challenge) -> None:
+        """Make a solved challenge usable again when its request was refused for another reason."""
+        if challenge.expires_at > time.monotonic() and len(self._open) < MAX_OUTSTANDING:
+            self._open[challenge.nonce] = challenge
+
+    def redeem(self, nonce: str | None, solution: str | None) -> bool:
+        """True once for a live nonce with a valid solution; the nonce is spent either way."""
+        return self.take(nonce, solution) is not None

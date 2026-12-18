@@ -64,6 +64,12 @@ class ConflictingDecision(LedgerError):
     code = "conflicting_decision"
 
 
+class ActionBudget(LedgerError):
+    """This generation already holds as many proposals as it may."""
+
+    code = "action_budget"
+
+
 class LedgerCorruption(db.StorageError):
     """Committed state breaks an invariant. Operational: it never becomes a conflict receipt."""
 
@@ -399,16 +405,16 @@ class Ledger:
 
     # ---- proposals and decisions -----------------------------------------------------------------------------
 
-    def propose(self, p: Proposal, *, now: str) -> tuple[Action, bool]:
+    def propose(self, p: Proposal, *, now: str, max_actions: int | None = None) -> tuple[Action, bool]:
         """Record an immutable proposal. A retry with the same request id and payload returns the original.
 
         Returns ``(action, created)``. Below the threshold, policy v1 decides in the same transaction, through
         the same reservation path a person's approval uses.
         """
         with self._write():
-            return self._propose(p, self._meta(), now)
+            return self._propose(p, self._meta(), now, max_actions)
 
-    def _propose(self, p: Proposal, meta: Meta, now: str) -> tuple[Action, bool]:
+    def _propose(self, p: Proposal, meta: Meta, now: str, max_actions: int | None = None) -> tuple[Action, bool]:
         digest = payload_digest(p, meta.policy_version)
         row = self.conn.execute("SELECT * FROM action WHERE client_request_id = ?", (p.client_request_id,)).fetchone()
         if row is not None:
@@ -429,6 +435,8 @@ class Ledger:
         if not self.conn.execute("SELECT 1 FROM order_line WHERE line_id = ?", (p.line_id,)).fetchone():
             raise UnknownTarget("unknown order line")
         count = self.conn.execute("SELECT COUNT(*) FROM action").fetchone()[0]
+        if max_actions is not None and count >= max_actions:
+            raise ActionBudget(f"this generation already holds {count} proposals")
         action_id = f"A-{FIRST_ACTION_NUMBER + int(count)}"
         needs_person = p.amount_cents >= meta.threshold_cents
         self.conn.execute(

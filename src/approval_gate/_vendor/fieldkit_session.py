@@ -25,6 +25,7 @@ import ipaddress
 import secrets
 import sqlite3
 import threading
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,7 +135,7 @@ class SessionAuthority:
     def open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(
-            f"file:{self.path}?mode=rwc",
+            f"file:{urllib.parse.quote(str(self.path))}?mode=rwc",
             uri=True,
             isolation_level=None,
             timeout=self.busy_timeout_ms / 1000,
@@ -196,7 +197,10 @@ class SessionAuthority:
         try:
             self.conn.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
-            raise RegistryBusy("session registry is busy") from exc
+            code = getattr(exc, "sqlite_errorcode", 0) or 0
+            if code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or "locked" in str(exc):
+                raise RegistryBusy("session registry is busy") from exc
+            raise
 
     # ---- cookies -----------------------------------------------------------------------------
 
@@ -220,6 +224,19 @@ class SessionAuthority:
         if not rows or rows[0][0] <= now_ms:
             return None
         return digest
+
+    def session(self, token: str | None, now_ms: int) -> tuple[str, int] | None:
+        """``(session_hash, expires_ms)`` for a valid, unexpired token, read in one query; otherwise ``None``."""
+        if not token or len(token) > 128 or not token.isascii():
+            return None
+        digest = token_hash(token)
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT expires_ms FROM session WHERE session_hash = ?", (digest,)
+            ).fetchall()
+        if not rows or rows[0][0] <= now_ms:
+            return None
+        return digest, int(rows[0][0])
 
     def expires_ms(self, session_hash: str) -> int | None:
         """The server-side expiry of a session, for the metadata nginx forwards to a destination service."""

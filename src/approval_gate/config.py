@@ -181,6 +181,49 @@ WORKER_OOM_SCORE_ADJ = Tunable(
     "oom_score_adj",
     "an OOM kill landing on the coordinator instead of a worker",
 )
+LEASES_PER_ADDRESS = Tunable(
+    "leases_per_address",
+    1,
+    "active or queued demo leases",
+    "one address taking every crash-demo slot by rotating cookies",
+)
+LEASES_PER_PREFIX = Tunable(
+    "leases_per_prefix",
+    2,
+    "active or queued demo leases",
+    "one network (IPv4 /24, IPv6 /56) taking every crash-demo slot",
+)
+LEASE_QUEUE_MAX = Tunable("lease_queue_max", 8, "queued leases", "a lease queue that grows without bound")
+ACTIONS_PER_GENERATION = Tunable(
+    "actions_per_generation",
+    200,
+    "proposals",
+    "one visitor growing a generation file without bound",
+)
+GENERATIONS_PER_SANDBOX = Tunable(
+    "generations_per_sandbox",
+    20,
+    "generations",
+    "one visitor creating generation files without bound by resetting in a loop",
+)
+RESTARTS_PER_LEASE = Tunable(
+    "restarts_per_lease",
+    30,
+    "worker starts",
+    "one lease churning worker processes without bound",
+)
+SHUTDOWN_GRACE = Tunable(
+    "shutdown_grace",
+    5,
+    "s",
+    "a stop or restart of the service waiting forever on open event streams",
+)
+SANDBOXES_LIVE = Tunable(
+    "sandboxes_live",
+    200,
+    "sandboxes not yet inactive",
+    "visitor databases accumulating faster than closures retire them; past this, new sandboxes get 429",
+)
 
 ALL: tuple[Tunable, ...] = (
     BUSY_TIMEOUT,
@@ -211,4 +254,12 @@ ALL: tuple[Tunable, ...] = (
     WORKER_MEMORY_MAX,
     WORKER_TASKS_MAX,
     WORKER_OOM_SCORE_ADJ,
+    LEASES_PER_ADDRESS,
+    LEASES_PER_PREFIX,
+    LEASE_QUEUE_MAX,
+    ACTIONS_PER_GENERATION,
+    GENERATIONS_PER_SANDBOX,
+    RESTARTS_PER_LEASE,
+    SHUTDOWN_GRACE,
+    SANDBOXES_LIVE,
 )

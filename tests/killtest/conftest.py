@@ -61,6 +61,7 @@ class Harness:
             worker_env=self.env(),
         )
         c = Coordinator(self.state / "service", supervisor=sup, drain_backoff_ms=50, checkpoint_retry_ms=50)
+        sup.on_exit = c.on_worker_exit  # wired as in production
         c.open()
         self.coordinators.append(c)
         return c

@@ -459,23 +459,84 @@ async def test_a_demo_workers_operational_exit_counts_toward_the_breaker(coord: 
     assert coord.breaker(s.sandbox_id)["failures"] == 1
 
 
-async def test_without_pidfd_a_drain_opens_the_breaker_and_keeps_the_work(tmp_path: Path) -> None:
-    from approval_gate.supervisor import PidfdUnavailable
-
-    sup = InProcessSupervisor()
-
-    async def refuse(*a: object, **k: object) -> object:
-        raise PidfdUnavailable("pidfd is not available here")
-
-    sup.spawn = refuse  # type: ignore[method-assign]
-    c = make(tmp_path, sup, drain_backoff_ms=1)
+async def test_without_worker_control_a_closure_waits_and_counts_no_failure(tmp_path: Path) -> None:
+    c = make(tmp_path, InProcessSupervisor(), workers_available=False)
     s, _ = await c.create_sandbox("h")
     _, approved_id = waiting_and_approved(c, s.sandbox_id, 1)
     await c.request_closure(s.sandbox_id, "reset")
     await c.wait_closure(s.sandbox_id)
-    assert c.sandbox(s.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert c.sandbox(s.sandbox_id).status == "closing"  # type: ignore[union-attr]
+    assert c.breaker(s.sandbox_id)["failures"] == 0
     assert any(a["kind"] == "worker_control_unavailable" for a in c.alarms)
     with c.open_ledger(s.sandbox_id, 1) as led:
         assert led.action(approved_id).state == "Approved"  # type: ignore[union-attr]
         assert led.meta().admission_closed  # closure step 1 committed; the drain waits for a worker
+    await c.stop()
+
+
+async def test_a_closure_with_nothing_approved_needs_no_worker(tmp_path: Path) -> None:
+    c = make(tmp_path)
+    s, _ = await c.create_sandbox("h")  # the seed's approvals settle while workers can start
+    c.workers_available = False
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    after = c.sandbox(s.sandbox_id)
+    assert after is not None and after.status == "open" and after.active_generation == 2
+    await c.stop()
+
+
+async def test_a_queued_lease_whose_sandbox_began_closing_is_not_started(tmp_path: Path) -> None:
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup)
+    sup.on_exit = c.on_worker_exit
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    await asyncio.gather(c.wait_closure(a.sandbox_id), c.wait_closure(b.sandbox_id))
+    await c.start_demo(a)
+    lease, worker = await c.start_demo(b)
+    assert lease.state == "queued" and worker is None
+    real_spawn = sup.spawn
+
+    async def spawn_then_close(*args: object) -> object:
+        child = await real_spawn(*args)  # type: ignore[arg-type]
+        with c._write() as w:
+            w.execute("UPDATE sandbox SET status = 'closing' WHERE sandbox_id = ?", (b.sandbox_id,))
+        return child
+
+    sup.spawn = spawn_then_close  # type: ignore[method-assign,assignment]
+    await c.kill(a)  # frees the slot; promotion starts b's worker, then sees b closing and withdraws it
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert sup.live(b.sandbox_id, 1, "demo") is None
+    assert c.lease(b.sandbox_id).state == "queued"  # type: ignore[union-attr]
+    await c.stop()
+
+
+async def test_one_broken_queued_sandbox_does_not_block_the_next(tmp_path: Path) -> None:
+    from approval_gate import db
+
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup)
+    sup.on_exit = c.on_worker_exit
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    d, _ = await c.create_sandbox("d")
+    for s in (a, b, d):
+        await c.wait_closure(s.sandbox_id)
+    await c.start_demo(a)
+    await c.start_demo(b)
+    await c.start_demo(d)
+    real_spawn = sup.spawn
+
+    async def broken_for_b(sandbox_id: str, *args: object) -> object:
+        if sandbox_id == b.sandbox_id:
+            raise db.StorageError("unreadable")
+        return await real_spawn(sandbox_id, *args)  # type: ignore[arg-type]
+
+    sup.spawn = broken_for_b  # type: ignore[method-assign,assignment]
+    await c.kill(a)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert sup.live(d.sandbox_id, 1, "demo") is not None
+    assert any(x["kind"] == "promotion_failed" for x in c.alarms)
     await c.stop()

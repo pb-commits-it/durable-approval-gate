@@ -82,6 +82,8 @@ scripts/walkthrough.sh                             # a local run, loopback only;
 
 Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check.
 
+On Linux the local run uses the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
+
 ## Repository guardrails
 
 `.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` come from `field-kit` and check the commit identity and attribution locally. CI runs the same history check, a secret scan, lint, types, tests, the wheel build and the Linux kill-test matrix, every action pinned to a commit.
