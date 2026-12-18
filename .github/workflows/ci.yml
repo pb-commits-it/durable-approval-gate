@@ -136,6 +136,9 @@ jobs:
   killtest:
     name: killtest
     runs-on: ubuntu-22.04
+    env:
+      # On a pull request, GITHUB_SHA is GitHub's merge preview; receipts also record the pull request's head.
+      KILLTEST_HEAD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
