@@ -171,5 +171,12 @@ def test_systemd_analyze_verify(tmp_path: Path) -> None:
         units.append(str(tmp_path / name))
     result = subprocess.run(["systemd-analyze", "verify", "--man=no", *units], capture_output=True, text=True)
     output = (result.stdout + result.stderr).splitlines()
-    problems = [ln for ln in output if PARSE_ERRORS.search(ln)]
+    # Only our drafts count: the verifier also loads the host's own units and may warn about them (a runner's
+    # snapd.service, say). A line that names a unit file outside tmp_path is about the host, not these drafts.
+    host = re.compile(r"^(/\S+?):\d+:")
+    problems = [
+        ln
+        for ln in output
+        if PARSE_ERRORS.search(ln) and not ((m := host.match(ln)) and not m.group(1).startswith(str(tmp_path)))
+    ]
     assert problems == [], problems
