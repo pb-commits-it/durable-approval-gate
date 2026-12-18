@@ -27,12 +27,12 @@ export function loadScreen(name: RouteName): Promise<Screen> {
 
 export function App({ first: firstScreen }: { first: { name: RouteName; screen: Screen } }) {
   const route = useRoute();
-  const [shown, setShown] = useState(firstScreen);
+  const [shown, setShown] = useState({ ...firstScreen, route });
   const first = useRef(true);
 
   useEffect(() => {
     let live = true;
-    void loadScreen(route.name).then((screen) => live && setShown((s) => (s.name === route.name && s.screen === screen ? s : { name: route.name, screen })));
+    void loadScreen(route.name).then((screen) => live && setShown((s) => (s.name === route.name && s.screen === screen ? s : { name: route.name, screen, route })));
     return () => {
       live = false;
     };
@@ -55,6 +55,9 @@ export function App({ first: firstScreen }: { first: { name: RouteName; screen: 
     m?.scrollIntoView();
   };
   const Screen = shown.screen;
+  // While the next screen loads, the one still shown keeps its own route: a link meant for another screen (or for no
+  // screen) never reaches it.
+  const screenRoute = route.name === shown.name ? route : shown.route;
 
   return (
     <>
@@ -65,7 +68,7 @@ export function App({ first: firstScreen }: { first: { name: RouteName; screen: 
       <ClientBar route={route} />
       <main id="main" tabIndex={-1} class={`main main-${shown.name}`}>
         <LabelsStrip />
-        <Screen route={route} />
+        <Screen route={screenRoute} />
       </main>
       <HubFooter />
     </>

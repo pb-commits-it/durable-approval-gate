@@ -591,7 +591,7 @@ export function Console({ route, store }: { route: Route; store: ConsoleStore })
   useEffect(() => {
     const run = route.query.get('run');
     const intent = route.query.get('intent');
-    if (run == null) return;
+    if (route.name !== 'console' || run == null) return;
     history.replaceState(null, '', '#/console');
     if (!runById(run)) {
       store.note(run ? `No example run is called ${run.slice(0, 24)}. Pick a ticket on the overview.` : 'The link named no example run. Pick a ticket on the overview.');
