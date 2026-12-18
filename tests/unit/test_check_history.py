@@ -51,7 +51,6 @@ def repo(tmp_path: Path) -> Path:
         {"EVENT": "pull_request", "PR_BASE": "a" * 40},
         {"EVENT": "push", "PUSH_AFTER": ZERO},
         {"EVENT": "push", "PUSH_AFTER": "a" * 40, "PUSH_BEFORE": "a" * 39},
-        {"EVENT": "push", "PUSH_AFTER": "a" * 40 + "\n"},
     ],
 )
 def test_bad_arguments_fail(repo: Path, env: dict[str, str]) -> None:
@@ -78,3 +77,14 @@ def test_a_foreign_identity_anywhere_in_the_range_fails(repo: Path) -> None:
     third = commit(repo, "Third change")
     result = run(repo, EVENT="pull_request", PR_BASE=first, PR_HEAD=third)
     assert result.returncode == 1 and "FAIL" in result.stdout
+
+
+@needs_gitleaks
+def test_a_real_sha_with_a_trailing_newline_is_refused_by_the_argument_check(repo: Path) -> None:
+    first = commit(repo, "First change")
+    for env in (
+        {"EVENT": "push", "PUSH_AFTER": first + "\n"},
+        {"EVENT": "pull_request", "PR_BASE": first, "PR_HEAD": first + "\nx"},
+    ):
+        result = run(repo, **env)
+        assert result.returncode == 1 and "is not a 40-hex commit SHA" in result.stdout
