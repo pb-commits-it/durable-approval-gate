@@ -90,6 +90,18 @@ def test_launch_closes_descriptors_the_parent_holds(tmp_path: Path) -> None:
     led.close()
 
 
+def test_a_worker_starts_its_own_session(tmp_path: Path) -> None:
+    """A terminal's Ctrl-C goes to its foreground process group; a worker must not be in it."""
+    report = tmp_path / "sid.txt"
+    code = f"import os; open({str(report)!r},'w').write(f'{{os.getsid(0)}} {{os.getpgid(0)}} {{os.getpid()}}')"
+    p = supervisor.launch([sys.executable, "-c", code], {"PATH": os.environ.get("PATH", "")})
+    assert p.stdin is not None
+    p.stdin.close()
+    assert p.wait() == 0
+    sid, pgid, pid = (int(x) for x in report.read_text().split())
+    assert sid == pgid == pid and sid != os.getsid(0)
+
+
 def test_nothing_installs_a_reaping_sigchld_handler(tmp_path: Path) -> None:
     Supervisor()
     Coordinator(tmp_path, supervisor=Supervisor())
