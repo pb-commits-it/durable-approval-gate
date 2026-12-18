@@ -15,7 +15,7 @@ Status: accepted for the build, as drafts. Deploying is Paul's G-DEPLOY. Consist
   - The API and event stream go through `auth_request`, and nginx clears the authority's headers from client requests.
   - `X-Forwarded-For` carries nginx's `$remote_addr`.
   - The event stream is unbuffered.
-- **Measured values stay placeholders** (`@NAME@`) until there are measurements (ADR 0014): memory, tasks, descriptors, the OOM preference, the watchdog interval and the tick interval.
+- **Values still to be measured stay placeholders** (`@NAME@`) until there are measurements (ADR 0014): memory, tasks, descriptors, the OOM preference, the watchdog interval and the tick interval.
 
 ## Checks that wait for the real host (G-DEPLOY preflight)
 

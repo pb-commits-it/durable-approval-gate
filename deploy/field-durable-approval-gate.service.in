@@ -1,4 +1,4 @@
-# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. @NAME@ placeholders are measured values (ADR 0014),
+# DRAFT for G-DEPLOY (Paul's). Not installed anywhere. @NAME@ placeholders are values still to be measured (ADR 0014),
 # filled in at G-DEPLOY from the measurements, never guessed. Architecture §2; ADRs 001, 005, 008; N-02.
 [Unit]
 Description=Durable approval gate coordinator (field demo, fictional client)
