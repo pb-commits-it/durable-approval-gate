@@ -24,6 +24,7 @@ from approval_gate.ledger import Ledger, utc_now
 from approval_gate.supervisor import Supervisor
 from tests.killtest import diagnostics
 from tests.killtest.receipts import Receipt
+from tests.killtest.teardown import stop_all
 
 ROOT = Path(__file__).resolve().parents[2]
 STACKS_AFTER_S = 10
@@ -149,13 +150,7 @@ async def harness(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterat
         call_failed = rep is None or not rep.passed
         if call_failed:
             h.diagnose()  # before the stop below kills the workers
-        teardown_errors: list[str] = []
-        for c in h.coordinators:
-            if c._conn is not None:
-                try:
-                    await c.stop()
-                except Exception as exc:
-                    teardown_errors.append(f"teardown: {type(exc).__name__}: {exc}")
+        teardown_errors = await stop_all(h.coordinators)
         if teardown_errors and not call_failed:
             h.diagnose()
         passed = not call_failed and not teardown_errors
