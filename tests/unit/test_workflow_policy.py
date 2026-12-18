@@ -124,7 +124,7 @@ ROUND_2 = [
     ),
     (
         GOOD.replace("jobs:\n", "base: &b {runs-on: ubuntu-22.04}\njobs:\n  merged:\n    <<: *b\n    steps: []\n"),
-        "merge keys",
+        "anchors and aliases",  # refused before merge keys are even considered
     ),
     # decoded secrets (R2-02)
     (
@@ -243,3 +243,55 @@ def test_default_files_include_actions(tmp_path: Path) -> None:
 def test_cli_exit_codes(tmp_path: Path) -> None:
     assert check_workflows.main([str(write(tmp_path, GOOD))]) == 0
     assert check_workflows.main([str(write(tmp_path, GOOD.replace(f"@{SHA}", "@v7"), "bad.yml"))]) == 1
+
+
+LEAK = "${{ s\\x65crets.DEPLOY_KEY }}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD.replace(
+            "      - run: echo",
+            f'      - run: echo "$LEAK"\n        env: !!set {{ LEAK: "{LEAK}" }}\n      - run: echo',
+        ),
+        GOOD.replace("      - run: echo", f'      - run: !!null "echo {LEAK}"\n      - run: echo'),
+        GOOD.replace("permissions:\n", "permissions: !!omap\n", 1),
+        GOOD.replace("      - run: echo", '      - run: !!bool "bad"\n      - run: echo'),
+        GOOD.replace("jobs:\n", "x: &a [*a]\njobs:\n"),
+        GOOD.replace("jobs:\n", "base: &b {runs-on: ubuntu-22.04}\njobs:\n"),
+        GOOD.replace("runs-on: ubuntu-22.04", "runs-on: !!str ubuntu-22.04"),
+    ],
+)
+def test_explicit_tags_anchors_and_aliases_are_refused(tmp_path: Path, text: str) -> None:
+    found = problems(tmp_path, text)
+    assert any("not accepted as strict YAML" in p for p in found), found
+
+
+@pytest.mark.parametrize("spelling", ["true", "True", "TRUE", "false", "False", "FALSE"])
+def test_yaml_12_booleans_in_every_spelling(spelling: str) -> None:
+    assert isinstance(check_workflows.load(f"x: {spelling}\n")["x"], bool)
+    assert check_workflows.load("x: yes\n")["x"] == "yes"
+
+
+def test_a_symlinked_action_file_cannot_leave_the_repository(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.yml"
+    outside.write_text("runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n")
+    repo = tmp_path / "repo"
+    (repo / ".github/actions/sym").mkdir(parents=True)
+    (repo / ".github/actions/sym/action.yml").symlink_to(outside)
+    text = GOOD.replace(f"actions/checkout@{SHA}", "./.github/actions/sym")
+    found = check_workflows.check(write(repo, text), repo)
+    assert any("leaves the repository" in p for p in found), found
+
+
+def test_an_action_named_file_under_workflows_is_a_workflow(tmp_path: Path) -> None:
+    path = write(tmp_path, "runs:\n  using: composite\n  steps: []\n", ".github/workflows/action.yml")
+    assert check_workflows.file_kind(path) == "workflow"
+    assert any("may not have 'runs'" in p for p in check_workflows.check(path, tmp_path))
+    assert check_workflows.default_files(tmp_path) == [path]
+
+
+def test_a_job_cannot_use_a_docker_image(tmp_path: Path) -> None:
+    text = GOOD + f"  img:\n    uses: docker://alpine@{DIGEST}\n"
+    assert any("can't use a docker image" in p for p in problems(tmp_path, text))
