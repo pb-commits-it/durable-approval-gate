@@ -2,7 +2,8 @@
 
 Every test carries ``@pytest.mark.killtest(case=..., title=..., expected=...)`` and writes one
 ``approval-gate.killtest.v1`` receipt (to ``$KILLTEST_RECEIPTS``) with its observations and its outcome, pass or
-fail. A failed run's receipt is written too: the proof page keeps failed runs.
+fail. A failed run's receipt is written too: the proof page keeps failed runs, and it carries a ``diagnostics``
+observation (worker runs, exits, and each worker's stderr tail; see ``diagnostics.py``).
 """
 
 from __future__ import annotations
@@ -21,9 +22,13 @@ from approval_gate import db
 from approval_gate.coordinator import Coordinator, Sandbox
 from approval_gate.ledger import Ledger, utc_now
 from approval_gate.supervisor import Supervisor
+from tests.killtest import diagnostics
 from tests.killtest.receipts import Receipt
 
 ROOT = Path(__file__).resolve().parents[2]
+STACKS_AFTER_S = 10
+"""A worker still running this long dumps its threads' stacks to its stderr file, and again at each interval after
+that. It is under ``reached``'s 20 s wait, so a stuck worker's stack is in the failed receipt."""
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -40,6 +45,7 @@ class Harness:
         self.marks.mkdir(parents=True, exist_ok=True)
         self.pause_file = state / "pause"
         self.fail_file = state / "fail"
+        self.worker_stderr = state / "workers"
         self.receipt = receipt
         self.coordinators: list[Coordinator] = []
 
@@ -50,6 +56,8 @@ class Harness:
             "KILLTEST_DIR": str(self.marks),
             "KILLTEST_PAUSE_FILE": str(self.pause_file),
             "KILLTEST_FAIL_FILE": str(self.fail_file),
+            "KILLTEST_STDERR_DIR": str(self.worker_stderr),
+            "KILLTEST_STACKS_AFTER_S": str(STACKS_AFTER_S),
         }
 
     def coordinator(self, *, demo_slots: int = 4, recovery_slots: int = 2, exit_timeout_ms: int = 5_000) -> Coordinator:
@@ -96,6 +104,14 @@ class Harness:
         c.wake(s)
         return a.action_id
 
+    def diagnose(self) -> None:
+        """Record what the workers and ledgers looked like, for a run that failed."""
+        try:
+            found = diagnostics.collect(self.coordinators, self.worker_stderr)
+        except Exception as exc:  # never let the diagnostics hide the failure they describe
+            found = {"error": f"{type(exc).__name__}: {exc}"}
+        self.receipt.observe("diagnostics", **found)
+
     def check(self, c: Coordinator, s: Sandbox, generation: int | None = None, *, drained: bool = False) -> None:
         with c.open_ledger(s.sandbox_id, generation or s.active_generation) as led:
             problems = led.invariants(drained=drained, acknowledged=self.receipt.acknowledged)
@@ -129,6 +145,10 @@ async def harness(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterat
     try:
         yield h
     finally:
+        rep = getattr(request.node, "rep_call", None)
+        call_failed = rep is None or not rep.passed
+        if call_failed:
+            h.diagnose()  # before the stop below kills the workers
         teardown_errors: list[str] = []
         for c in h.coordinators:
             if c._conn is not None:
@@ -136,8 +156,9 @@ async def harness(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterat
                     await c.stop()
                 except Exception as exc:
                     teardown_errors.append(f"teardown: {type(exc).__name__}: {exc}")
-        rep = getattr(request.node, "rep_call", None)
-        passed = rep is not None and rep.passed and not teardown_errors
+        if teardown_errors and not call_failed:
+            h.diagnose()
+        passed = not call_failed and not teardown_errors
         error = None
         if not passed:
             parts = [str(rep.longrepr)[-2000:] if rep is not None and not rep.passed else "", *teardown_errors]
