@@ -107,12 +107,30 @@ FORBIDDEN_CALLS = {
 }
 
 
+FORBIDDEN_IMPORTS = {"kill", "killpg", "waitpid", "wait", "wait3", "wait4"}
+FORBIDDEN_SUBPROCESS = {"run", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}
+
+
 def test_no_pid_based_signal_or_reap_anywhere_in_the_service() -> None:
     """D5: the only signal path is pidfd_send_signal and the only reap is waitid(P_PIDFD)."""
     found: list[str] = []
     for path in SRC.rglob("*.py"):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "os":
+                for alias in node.names:
+                    if alias.name in FORBIDDEN_IMPORTS:
+                        found.append(f"{path.name}:{node.lineno} from os import {alias.name}")
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                owner, attr = node.func.value, node.func.attr
+                if attr in ("wait", "poll", "communicate"):
+                    found.append(f"{path.name}:{node.lineno} .{attr}()")
+                if isinstance(owner, ast.Name) and owner.id == "subprocess" and attr in FORBIDDEN_SUBPROCESS:
+                    found.append(f"{path.name}:{node.lineno} subprocess.{attr}")
+                if isinstance(owner, ast.Name) and owner.id == "os" and attr == "waitid":
+                    first = node.args[0] if node.args else None
+                    if not (isinstance(first, ast.Attribute) and first.attr == "P_PIDFD"):
+                        found.append(f"{path.name}:{node.lineno} os.waitid without P_PIDFD")
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 owner = node.func.value
                 if isinstance(owner, ast.Name) and (owner.id, node.func.attr) in FORBIDDEN_CALLS:
