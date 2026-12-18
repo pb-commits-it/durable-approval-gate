@@ -134,7 +134,7 @@ jobs:
         run: uv run --locked python -m tools.check_release dist/*.whl
 
   killtest:
-    name: kill tests (Linux, ext4)
+    name: killtest
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
