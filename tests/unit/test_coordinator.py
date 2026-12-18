@@ -514,3 +514,40 @@ async def test_one_broken_queued_sandbox_does_not_block_the_next(tmp_path: Path)
     assert sup.live(d.sandbox_id, 1, "demo") is not None
     assert any(x["kind"] == "promotion_failed" for x in c.alarms)
     await c.stop()
+
+
+class HeldDrains(InProcessSupervisor):
+    """Drain workers that keep running until the test releases them, like a real worker still settling."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def _drain(self, child: Any) -> None:
+        await self.release.wait()
+        await super()._drain(child)
+
+
+async def test_stopping_during_a_drain_leaves_the_workers_exit_for_the_supervisor(tmp_path: Path) -> None:
+    """Coordinator stop cancels the recovery task while it waits for its drain worker. That cancellation must not
+    cancel the worker's exit future, which belongs to the supervisor: its shutdown still waits for that exit, and
+    a cancelled future makes the shutdown raise CancelledError instead (seen in CI as a teardown error in R2)."""
+    sup = HeldDrains()
+    c = make(tmp_path, sup)
+    s, _ = await c.create_sandbox("h")  # its seed approvals start a recovery drain
+    for _ in range(500):
+        if sup.live(s.sandbox_id, 1, "drain") is not None:
+            break
+        await asyncio.sleep(0.01)
+    drain = sup.live(s.sandbox_id, 1, "drain")
+    assert drain is not None
+    recovery = c.recoveries[s.sandbox_id]
+    for _ in range(10):
+        await asyncio.sleep(0)  # the recovery task is now waiting for the drain's exit
+    recovery.cancel()
+    await asyncio.gather(recovery, return_exceptions=True)
+    assert not drain.exited.cancelled()
+    sup.release.set()
+    exit_ = await sup.wait_exit(drain)
+    assert exit_.code == 0
+    await c.stop()

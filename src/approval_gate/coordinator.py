@@ -448,6 +448,10 @@ class Coordinator:
 
         Every operational failure on the way (an unreadable file, a failed spawn, a worker exiting non-zero, no
         pidfd on this system) counts toward that sandbox's breaker only, and never writes a conflict receipt.
+
+        A worker's ``exited`` future belongs to the supervisor, so it is only ever awaited through ``shield``: when
+        ``stop`` cancels this task, the cancellation must not cancel that future, which the supervisor's shutdown
+        still waits on and later resolves when it reaps the worker.
         """
         while True:
             if self._breaker_open(sandbox_id):
@@ -462,7 +466,7 @@ class Coordinator:
                 return True
             running = self.supervisor.live(sandbox_id, g, "drain")
             if running is not None:  # another drain of this generation is already at work
-                await running.exited
+                await asyncio.shield(running.exited)
                 continue
             if self.supervisor.starting(sandbox_id, g, "drain"):  # one is being started; wait for it
                 await asyncio.sleep(self.drain_backoff_ms / 1000)
@@ -482,7 +486,7 @@ class Coordinator:
                 if not await self._failed(sandbox_id, f"spawn: {type(exc).__name__}: {exc}"):
                     return False
                 continue
-            exit_ = await child.exited
+            exit_ = await asyncio.shield(child.exited)
             if exit_.code == 0:
                 self._record_success(sandbox_id)
             elif not await self._failed(sandbox_id, f"drain worker exit {exit_.code} signal {exit_.signal}"):
