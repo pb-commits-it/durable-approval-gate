@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import config, db, procinfo
+from .containment import Containment
 from .ledger import Ledger, utc_now
 from .procinfo import PidfdUnavailable
 
@@ -150,12 +151,14 @@ class Supervisor:
         worker_argv: Sequence[str] = (sys.executable, "-m", "approval_gate.worker"),
         worker_env: dict[str, str] | None = None,
         on_exit: OnExit | None = None,
+        containment: Containment | None = None,
     ) -> None:
         self.slots = Slots(demo_slots, recovery_slots)
         self.exit_timeout_ms = exit_timeout_ms
         self.worker_argv = tuple(worker_argv)
         self.worker_env = worker_env
         self.on_exit = on_exit
+        self.containment = containment or Containment(None, "not configured")
         self.registry: dict[tuple[str, int, Kind], Child] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._spawning: set[tuple[str, int, Kind]] = set()
@@ -212,10 +215,15 @@ class Supervisor:
             await asyncio.to_thread(popen.wait)
             raise
         try:
+            self.containment.place(popen.pid, instance_id)  # before the worker gets its start line
             ticks = procinfo.start_ticks(popen.pid)
             run_id = await asyncio.to_thread(self._record_start, ledger_path, instance_id, popen.pid, ticks)
         except BaseException:
             await asyncio.to_thread(self._abort, popen, pidfd)
+            try:
+                self.containment.remove(instance_id)
+            except OSError as exc:  # never hide the error that stopped the start
+                print(f"cgroup leaf of {instance_id} not removed: {exc}", file=sys.stderr)
             raise
         loop = asyncio.get_running_loop()
         child = Child(
@@ -308,6 +316,10 @@ class Supervisor:
         except db.StorageError as exc:  # the exit was still observed and reaped; only its record failed
             print(f"exit of {child.instance_id} not recorded: {exc}", file=sys.stderr)
         finally:
+            try:
+                self.containment.remove(child.instance_id)  # the reaped worker's cgroup leaf
+            except OSError as exc:
+                print(f"cgroup leaf of {child.instance_id} not removed: {exc}", file=sys.stderr)
             # The slot is released only after the reap above and the attempt to record the exit.
             key = (child.sandbox_id, child.generation, child.kind)
             if self.registry.get(key) is child:

@@ -68,8 +68,9 @@ def diagnostics(args: list[str]) -> None:
         Path(directory).mkdir(parents=True, exist_ok=True)
         path = Path(directory) / f"{args[args.index('--instance') + 1]}.stderr"
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        os.dup2(fd, 2)
-        os.close(fd)
+        if fd != 2:  # started with stderr closed, the file is already descriptor 2: keep it open
+            os.dup2(fd, 2)
+            os.close(fd)
     faulthandler.enable(file=sys.stderr)
     if after := os.environ.get("KILLTEST_STACKS_AFTER_S"):
         faulthandler.dump_traceback_later(float(after), repeat=True, file=sys.stderr)
