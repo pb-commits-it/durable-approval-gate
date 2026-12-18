@@ -25,7 +25,7 @@ import asyncio
 import contextlib
 import secrets
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -647,7 +647,7 @@ class Coordinator:
         *,
         source: tuple[str, str] | None = None,
         proof_watermark: int | None = None,
-        proved: bool = False,
+        prove: Callable[[], bool] | None = None,
         now: str | None = None,
     ) -> tuple[Lease, Child | None]:
         """Grant a finite crash-demo lease and start its dedicated worker.
@@ -659,26 +659,36 @@ class Coordinator:
 
         ``source`` holds keyed hashes of the visitor's address and prefix, never the raw address; the API always
         passes it, and the per-source budgets apply to it. Without one (a local caller) only the slots apply.
-        At or above ``proof_watermark`` percent occupancy a new lease needs ``proved`` (else ProofRequired).
+        At or above ``proof_watermark`` percent occupancy a new lease calls ``prove()``, which spends the request's
+        proof of work and says whether it was valid (else ProofRequired). Nothing else calls it, so a repeat of a
+        queued request, or a lease granted below the watermark, spends no proof.
         A repeat of a queued request returns that lease: nothing new, so no proof and no budget.
         """
-        now = now or utc_now()
         g = await self.admit_mutation(sandbox, now=now)
-        current = self.lease(sandbox.sandbox_id)
-        if current is not None and current.state == "queued":
-            return current, None
-        if current is not None and current.state == "active":
-            if current.deadline > now:
-                raise LeaseRefused("lease_already_active")
-            # Expired but not yet ended by the tick: its worker goes before a new lease starts one.
-            if self.supervisor.live(sandbox.sandbox_id, current.generation, "demo") is not None:
-                with contextlib.suppress(NoLiveWorker):
-                    await self.supervisor.kill(sandbox.sandbox_id, current.generation, kind="demo", why="lease expired")
         async with self._lease_lock:
+            # Everything about this sandbox's lease is read under the lock: a double click can't start two.
+            now = now or utc_now()
+            current = self.lease(sandbox.sandbox_id)
+            if current is not None and current.state == "queued":
+                return current, None
+            if current is not None and current.state == "active":
+                if current.deadline > now:
+                    raise LeaseRefused("lease_already_active")
+                # Expired but not yet ended by the tick: its worker goes before a new lease starts one.
+                if self.supervisor.live(sandbox.sandbox_id, current.generation, "demo") is not None:
+                    with contextlib.suppress(NoLiveWorker):
+                        await self.supervisor.kill(
+                            sandbox.sandbox_id, current.generation, kind="demo", why="lease expired"
+                        )
+                self._end_lease(sandbox.sandbox_id, "expired")
             self._end_stale_queued(now)
             if source is not None:
                 self._check_lease_budgets(source, sandbox.sandbox_id, now)
-            if proof_watermark is not None and not proved and self.lease_occupancy(now) >= proof_watermark:
+            if (
+                proof_watermark is not None
+                and self.lease_occupancy(now) >= proof_watermark
+                and not (prove is not None and prove())
+            ):
                 raise ProofRequired()
             waiting = self._open_leases("state = 'queued'", ())
             child: Child | None = None
@@ -865,13 +875,27 @@ class Coordinator:
         if await asyncio.to_thread(self._demo_starts_since, current, lease) >= config.RESTARTS_PER_LEASE.value:
             raise LeaseRefused("restart_budget")
         try:
-            return await self.supervisor.spawn(
+            child = await self.supervisor.spawn(
                 current.sandbox_id, lease.generation, "demo", self.ledger_path(current.sandbox_id, lease.generation)
             )
         except SlotsFull:
             raise
         except SupervisorError as exc:  # another start of this worker won the race, or the service is stopping
             raise LeaseRefused("worker_already_running" if "already" in str(exc) else "stopping") from exc
+        # A closure or the lease's expiry may have run while the worker started: it must not outlive either.
+        after, held = self.sandbox(current.sandbox_id), self.lease(current.sandbox_id)
+        reason = None
+        if after is None or after.status != "open" or after.active_generation != lease.generation:
+            reason = "closing"
+        elif held is None or held.lease_id != lease.lease_id or held.state != "active" or held.deadline <= utc_now():
+            reason = "lease_expired"
+        if reason is not None:
+            with contextlib.suppress(NoLiveWorker):
+                await self.supervisor.kill(current.sandbox_id, lease.generation, kind="demo", why=reason)
+            if reason == "closing":
+                raise AdmissionRefused("closing")
+            raise LeaseRefused("lease_expired")
+        return child
 
     def _demo_starts_since(self, sandbox: Sandbox, lease: Lease) -> int:
         with Ledger.open(self.ledger_path(sandbox.sandbox_id, lease.generation)) as led, db.read(led.conn):

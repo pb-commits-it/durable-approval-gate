@@ -30,7 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from . import config, db, ledger
 from .coordinator import AdmissionRefused, BudgetSpent, Coordinator, LeaseRefused, ProofRequired, Sandbox
 from .health import Health
-from .pow import Challenges
+from .pow import Challenge, Challenges
 from .session import COOKIE, Refused, RegistryBusy, SessionAuthority, now_ms
 from .supervisor import ExitNotObserved, NoLiveWorker, PidfdUnavailable, SlotsFull, SupervisorError
 
@@ -564,12 +564,21 @@ def create_app(
             raise ApiError(503, "worker_control_unavailable", controls()["detail"])
         source = authority.network_keys(address)
         nonce, _sep, solution = (request.headers.get("x-field-proof") or "").partition(":")
-        proof = challenges.take(nonce or None, solution or None) if nonce else None
+        spent: list[Challenge] = []
+
+        def prove() -> bool:
+            # Called by the coordinator only when a new lease needs a proof: a replay or a lease below the
+            # watermark never spends one.
+            challenge = challenges.take(nonce or None, solution or None)
+            if challenge is not None:
+                spent.append(challenge)
+            return challenge is not None
+
         try:
             # Admission, a queued request's replay, the budgets, the slots and the proof-of-work watermark are all
             # decided by the coordinator under one lock. Occupancy counts held and queued leases, not processes.
             lease, child = await coordinator.start_demo(
-                sandbox, source=source, proof_watermark=config.POW_WATERMARK.value, proved=proof is not None
+                sandbox, source=source, proof_watermark=config.POW_WATERMARK.value, prove=prove
             )
         except ProofRequired:
             c = challenges.issue()
@@ -580,8 +589,8 @@ def create_app(
                 challenge={"nonce": c.nonce, "bits": c.bits},
             ) from None
         except Exception as exc:
-            if proof is not None:
-                challenges.give_back(proof)  # refused for another reason: the visitor's work isn't lost
+            for challenge in spent:
+                challenges.give_back(challenge)  # refused for another reason: the visitor's work isn't lost
             if isinstance(exc, LeaseRefused):
                 budget = exc.reason in ("address_lease_budget", "prefix_lease_budget", "queue_full")
                 raise ApiError(429 if budget else 409, exc.reason) from exc
