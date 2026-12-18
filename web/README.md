@@ -9,7 +9,7 @@ The durable approval gate's web console: an overview with an illustration of the
 Node 24.8.0 (`.node-version`).
 
 ```sh
-npm ci              # from the committed lockfile
+npm ci --ignore-scripts   # from the committed lockfile; no package runs install scripts
 npm run lint        # ESLint
 npm run typecheck   # tsc --noEmit
 npm test            # vitest: the event fold, the store, the stream parser, the proof of work, the proof file,

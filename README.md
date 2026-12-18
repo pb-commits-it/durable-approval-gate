@@ -32,7 +32,7 @@ uv run --locked python -m approval_gate.runtime     # the interpreter and SQLite
 The console's checks (Node 24.8.0) are in [`web/README.md`](web/README.md):
 
 ```sh
-cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build
+cd web && npm ci --ignore-scripts && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check; kill-test results come only from the Linux CI matrix (`tests/killtest/`).
