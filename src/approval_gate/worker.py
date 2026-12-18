@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import select
 import sys
 from pathlib import Path
@@ -34,6 +35,29 @@ def _log(**fields: object) -> None:
     print(json.dumps(fields, sort_keys=True), file=sys.stderr, flush=True)
 
 
+class LineInput:
+    """Lines from a raw descriptor. ``select`` and the reads see the same bytes: no userspace buffer in between."""
+
+    def __init__(self, fd: int) -> None:
+        self.fd = fd
+        self.buf = b""
+
+    def readline(self, timeout_s: float | None = None) -> bytes | None:
+        """A line (with its newline), ``b""`` at end of input, or ``None`` if ``timeout_s`` passed first."""
+        while b"\n" not in self.buf:
+            if timeout_s is not None:
+                ready, _, _ = select.select([self.fd], [], [], timeout_s)
+                if not ready:
+                    return None
+            chunk = os.read(self.fd, 4096)
+            if not chunk:
+                rest, self.buf = self.buf, b""
+                return rest
+            self.buf += chunk
+        line, _, self.buf = self.buf.partition(b"\n")
+        return line + b"\n"
+
+
 def run(
     ledger_path: Path,
     *,
@@ -43,8 +67,9 @@ def run(
     hooks: SettleHooks | None = None,
     poll_ms: int = config.WORKER_POLL.value,
 ) -> int:
-    first = stdin.readline()
-    if not first.strip():
+    lines = LineInput(stdin.fileno())
+    first = lines.readline()
+    if not first or not first.strip():
         return EXIT_NO_START
     worker_run_id = int(first)
     try:
@@ -63,9 +88,8 @@ def run(
                 continue
             if mode == "drain":
                 return EXIT_DONE
-            ready, _, _ = select.select([stdin], [], [], poll_ms / 1000)
-            if ready and not stdin.readline():
-                return EXIT_DONE
+            if lines.readline(poll_ms / 1000) == b"":
+                return EXIT_DONE  # end of input: the coordinator is gone
 
 
 def main(argv: list[str] | None = None) -> int:
