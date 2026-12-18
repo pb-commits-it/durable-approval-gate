@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import config, procinfo
+from .containment import Containment
 from .ledger import Ledger, utc_now
 from .procinfo import PidfdUnavailable
 
@@ -138,12 +139,14 @@ class Supervisor:
         worker_argv: Sequence[str] = (sys.executable, "-m", "approval_gate.worker"),
         worker_env: dict[str, str] | None = None,
         on_exit: OnExit | None = None,
+        containment: Containment | None = None,
     ) -> None:
         self.slots = Slots(demo_slots, recovery_slots)
         self.exit_timeout_ms = exit_timeout_ms
         self.worker_argv = tuple(worker_argv)
         self.worker_env = worker_env
         self.on_exit = on_exit
+        self.containment = containment or Containment(None, "not configured")
         self.registry: dict[tuple[str, int, Kind], Child] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -185,6 +188,7 @@ class Supervisor:
             popen.wait()
             raise
         try:
+            self.containment.place(popen.pid, instance_id)  # before the worker gets its start line
             ticks = procinfo.start_ticks(popen.pid)
             run_id = await asyncio.to_thread(self._record_start, ledger_path, instance_id, popen.pid, ticks)
         except BaseException:
@@ -192,6 +196,7 @@ class Supervisor:
             os.waitid(os.P_PIDFD, pidfd, os.WEXITED)
             popen.returncode = -signal.SIGKILL
             os.close(pidfd)
+            self.containment.remove(instance_id)
             raise
         loop = asyncio.get_running_loop()
         child = Child(
@@ -267,6 +272,7 @@ class Supervisor:
         )
         try:
             await asyncio.to_thread(self._record_exit, child, exit_)
+            self.containment.remove(child.instance_id)
         finally:
             # The slot is released only after the reap above and the exit's record.
             self.registry.pop((child.sandbox_id, child.generation, child.kind), None)

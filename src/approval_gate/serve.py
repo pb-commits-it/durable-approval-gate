@@ -33,6 +33,7 @@ from fastapi import FastAPI
 
 from . import ctl, procinfo, runtime, session
 from .app import Settings, create_app
+from .containment import Containment
 from .coordinator import Coordinator
 from .health import Health
 from .supervisor import Supervisor
@@ -117,7 +118,12 @@ def build(ns: argparse.Namespace) -> tuple[FastAPI, uvicorn.Config]:
     if ns.localhost_cookie_without_secure and not ns.origin.startswith("http://localhost:"):
         raise SystemExit("--localhost-cookie-without-secure needs an http://localhost:<port> origin")
 
-    supervisor = Supervisor()
+    containment = Containment.detect()
+    if containment.available:
+        containment.setup()
+    else:
+        print(f"worker cgroup leaves unavailable: {containment.reason}", file=sys.stderr)
+    supervisor = Supervisor(containment=containment)
     coordinator = Coordinator(ns.state_dir, supervisor=supervisor)
     supervisor.on_exit = coordinator.on_worker_exit
     coordinator.open()
