@@ -156,10 +156,12 @@ class Checkpoint:
 
 
 class SettleHooks(Protocol):
-    """Test-only seam for the kill tests' pause points (``apply.before_commit``, ``apply.after_commit``).
-
-    The production worker passes no hooks. Pause implementations live only in the test tree.
+    """Test-only seam for the kill tests' pause points: before the settlement transaction begins (an approved
+    action is waiting), just before its commit, and just after it. The production worker passes no hooks; the
+    pause implementations live only in the test tree, and the release check refuses a wheel that carries them.
     """
+
+    def before_begin(self) -> None: ...
 
     def before_commit(self, action_id: str) -> None: ...
 
@@ -684,7 +686,15 @@ class Ledger:
         ``applied``: consume the reservation, write the receipt, one ledger entry, the line and the balance.
         ``rejected_domain_conflict``: release the reservation, write the receipt with a stable reason, and change
         no ledger or balance. Anything else that goes wrong is operational: it raises and commits nothing.
+
+        With ``hooks`` (the test build only), the transaction begins only after ``before_begin`` was called for
+        work this pass saw. An approval that commits between that check and ``BEGIN IMMEDIATE`` is left for the
+        next pass (the wake or the poll), so no settlement ever skips the ``before_begin`` pause point.
         """
+        if hooks is not None:
+            if self.approved_count() == 0:
+                return None
+            hooks.before_begin()
         with self._write():
             row = self.conn.execute(
                 "SELECT * FROM action WHERE state = 'Approved' ORDER BY decided_at, action_id LIMIT 1"

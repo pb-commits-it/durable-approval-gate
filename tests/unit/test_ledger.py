@@ -203,6 +203,9 @@ def test_an_exception_before_commit_writes_nothing(led: Ledger) -> None:
     w = start_worker(led)
 
     class Boom:
+        def before_begin(self) -> None:
+            pass
+
         def before_commit(self, action_id: str) -> None:
             raise RuntimeError("stopped at apply.before_commit")
 
@@ -215,6 +218,45 @@ def test_an_exception_before_commit_writes_nothing(led: Ledger) -> None:
     assert led.totals()["receipts"] == {"applied": 0, "rejected_domain_conflict": 0}
     assert led.invariants(acknowledged=[a.action_id]) == []
     assert led.settle_next(worker_run_id=w, now=ts(2)) is not None
+
+
+def test_an_approval_landing_after_the_hook_check_is_not_settled_past_before_begin(tmp_path: Path) -> None:
+    """The kill-test pause point apply.before_begin must hold every settlement, including one whose approval
+    commits between the worker's check for Approved work and its write transaction (a slow worker start)."""
+    led = new_ledger(tmp_path)
+    a, _ = led.propose(proposal(1), now=T0)
+    w = start_worker(led)
+    worker = Ledger.open(tmp_path / "sbx_1.db")
+    real_count = worker.approved_count
+
+    def count_then_someone_approves() -> int:
+        n = real_count()
+        if n == 0 and led.action(a.action_id).state == "Waiting":  # type: ignore[union-attr]
+            assert approve(led, a) == "approved"  # another connection commits right after the check
+        return n
+
+    worker.approved_count = count_then_someone_approves  # type: ignore[method-assign]
+    calls: list[str] = []
+
+    class Hold:
+        def before_begin(self) -> None:
+            calls.append("before_begin")
+
+        def before_commit(self, action_id: str) -> None:
+            calls.append("before_commit")
+
+        def after_commit(self, action_id: str) -> None:
+            calls.append("after_commit")
+
+    assert worker.settle_next(worker_run_id=w, now=ts(1), hooks=Hold()) is None
+    assert calls == [] and led.action(a.action_id).state == "Approved"  # type: ignore[union-attr]
+    s = worker.settle_next(worker_run_id=w, now=ts(2), hooks=Hold())  # the next pass (the wake) holds it
+    assert s is not None and calls == ["before_begin", "before_commit", "after_commit"]
+    # Without hooks (the production worker) the same interleaving settles in that same pass, as before.
+    b, _ = led.propose(proposal(2, line="L-2"), now=T0)
+    worker.approved_count = real_count  # type: ignore[method-assign]
+    assert approve(led, b) == "approved"
+    assert worker.settle_next(worker_run_id=w, now=ts(3)) is not None
 
 
 def test_a_lock_timeout_during_settlement_is_operational_not_a_conflict(tmp_path: Path) -> None:

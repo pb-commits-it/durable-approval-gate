@@ -130,3 +130,34 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       - run: uv build --wheel --out-dir dist
+      - name: The wheel carries no test-only code or pause points
+        run: uv run --locked python -m tools.check_release dist/*.whl
+
+  killtest:
+    name: killtest
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - name: Check that the test filesystem is ext4
+        run: |
+          mkdir -p "$RUNNER_TEMP/killtest"
+          fs=$(findmnt -no FSTYPE -T "$RUNNER_TEMP/killtest")
+          echo "filesystem under $RUNNER_TEMP/killtest: $fs"
+          test "$fs" = ext4
+      - name: Run the kill-test matrix and the local SIGKILL checks
+        env:
+          KILLTEST_RECEIPTS: ${{ runner.temp }}/receipts
+        run: uv run --locked pytest tests/killtest tests/local -ra --basetemp "$RUNNER_TEMP/killtest/pytest"
+      - name: Keep every receipt, failed runs included
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: approval-gate-killtest-receipts
+          path: ${{ runner.temp }}/receipts
+          if-no-files-found: error
