@@ -37,4 +37,4 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["src/approval_gate", "tests"]
+files = ["src/approval_gate", "tests", "tools"]

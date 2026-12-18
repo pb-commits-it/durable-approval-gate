@@ -1,0 +1,103 @@
+# Required checks for every pull request (architecture section 9). GitHub-hosted runners only.
+# Every action is pinned to a full commit SHA; tools/check_workflows.py enforces these rules in the tests job.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.9.26"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  identity-attribution:
+    name: identity and attribution
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum verified)
+        run: scripts/ci/install-gitleaks.sh
+      - name: Check every commit in this change
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: scripts/ci/check-history.sh
+
+  secret-scan:
+    name: secret scan
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum verified)
+        run: scripts/ci/install-gitleaks.sh
+      - name: Scan the full history
+        run: gitleaks git --no-banner --redact --exit-code 1 .
+
+  lint:
+    name: lint
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+        env:
+          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+
+  types:
+    name: types
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+        env:
+          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
+      - run: uv run --locked mypy
+
+  tests:
+    name: tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+        env:
+          UV_PYTHON_DOWNLOADS_JSON_URL: ${{ github.workspace }}/toolchain/python-downloads.json
+      - name: Record the runtime (Python, SQLite build, pidfd, WAL on the runner's filesystem)
+        run: uv run --locked python -m approval_gate.runtime --wal-dir "$RUNNER_TEMP"
+      - name: Workflow rules
+        run: uv run --locked python -m tools.check_workflows
+      - run: uv run --locked pytest
