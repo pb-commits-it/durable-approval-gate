@@ -126,3 +126,10 @@ def test_paths_with_uri_characters_open_the_right_file(tmp_path: Path) -> None:
     odd = tmp_path / "a?b#c%d.db"
     db.connect(odd, busy_timeout_ms=500, create=True).close()
     assert odd.exists()
+
+
+def test_a_file_that_is_not_a_database_is_an_operational_error(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.db"
+    bad.write_bytes(b"not a database" * 100)
+    with pytest.raises(db.StorageError, match="cannot use"):
+        db.connect(bad, busy_timeout_ms=500)
