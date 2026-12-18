@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+if [ -x "$root/.toolchain/guardrails/bin/python" ]; then
+  exec "$root/.toolchain/guardrails/bin/python" "$root/scripts/guardrails.py" pre-push "$@"
+fi
+exec python3 "$root/scripts/guardrails.py" pre-push "$@"

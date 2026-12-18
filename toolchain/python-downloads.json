@@ -1,0 +1,87 @@
+{
+  "cpython-3.12.16-darwin-aarch64-none": {
+    "name": "cpython",
+    "arch": {
+      "family": "aarch64",
+      "variant": null
+    },
+    "os": "darwin",
+    "libc": "none",
+    "major": 3,
+    "minor": 12,
+    "patch": 16,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255",
+    "variant": null,
+    "build": "20261215"
+  },
+  "cpython-3.12.16-linux-x86_64-gnu": {
+    "name": "cpython",
+    "arch": {
+      "family": "x86_64",
+      "variant": null
+    },
+    "os": "linux",
+    "libc": "gnu",
+    "major": 3,
+    "minor": 12,
+    "patch": 16,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "sha256": "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad",
+    "variant": null,
+    "build": "20261215"
+  },
+  "cpython-3.12.16-linux-x86_64_v2-gnu": {
+    "name": "cpython",
+    "arch": {
+      "family": "x86_64",
+      "variant": "v2"
+    },
+    "os": "linux",
+    "libc": "gnu",
+    "major": 3,
+    "minor": 12,
+    "patch": 16,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64_v2-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "sha256": "0e53f3d8c136f9d9779cc521dd1ff7c018604b6434fe0da4a31819cbfb90ee2a",
+    "variant": null,
+    "build": "20261215"
+  },
+  "cpython-3.12.16-linux-x86_64_v3-gnu": {
+    "name": "cpython",
+    "arch": {
+      "family": "x86_64",
+      "variant": "v3"
+    },
+    "os": "linux",
+    "libc": "gnu",
+    "major": 3,
+    "minor": 12,
+    "patch": 16,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64_v3-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "sha256": "67eaa6ca6d52ad764510003567754ea495806fcee24ec98e1508f0bfa5ffa76b",
+    "variant": null,
+    "build": "20261215"
+  },
+  "cpython-3.12.16-linux-x86_64_v4-gnu": {
+    "name": "cpython",
+    "arch": {
+      "family": "x86_64",
+      "variant": "v4"
+    },
+    "os": "linux",
+    "libc": "gnu",
+    "major": 3,
+    "minor": 12,
+    "patch": 16,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64_v4-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "sha256": "e60f3ed2d8fdc78cfa304f2acd09eee0e9ee11ef367388507c0670c794119473",
+    "variant": null,
+    "build": "20261215"
+  }
+}

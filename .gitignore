@@ -1,5 +1,17 @@
-.env
 .venv/
-.toolchain/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 node_modules/
+dist/
+coverage/
+.state/
+.out/
+.DS_Store
+
+# Guardrail tools (installed by scripts/setup-guardrail-tools.sh)
+.toolchain/
+.env
 .build/

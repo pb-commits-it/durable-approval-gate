@@ -1,3 +1,50 @@
-# durable-approval-gate
+# Durable approval gate
 
-Implementation follows through reviewed pull requests.
+**Demo · fictional client · synthetic data.**
+
+An agent proposes a credit. A person approves it. You kill the worker that was about to post it. Nothing is lost and nothing is posted twice.
+
+That is the whole demo. The support desk of Cotter & Key, a fictional parts distributor, gets credit and return proposals from an agent reading support tickets. Anything of $500.00 or more waits for a person; anything smaller is approved by policy. The design promise: once an approval is acknowledged, it survives a `SIGKILL` of the worker, a restart, a reset of the demo and a restart of the whole service, and it ends in exactly one receipt, either applied once to the synthetic ledger or refused with a reason and no ledger change. The kill tests (planned, in Linux CI) exist to check that promise.
+
+## Status
+
+In development, built in reviewed slices. This first slice holds the toolchain, the runtime check, CI and the decision records; the service, its SQLite schema, the worker supervisor and the console are **planned** for the next slices. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+
+## What's real and what's an example
+
+| Real, when the service runs | Example |
+|---|---|
+| The gate, the policy, reservations, approvals, worker processes, `SIGKILL` and restart, the ledger, receipts and the event log | The agent's proposals: fixed example runs, labelled "Example proposals" |
+
+Every account, order, amount and ticket will be synthetic, from fixed seeds.
+
+## Run the checks
+
+```sh
+uv sync --locked                                   # installs only the pinned interpreter (toolchain/)
+uv run --locked ruff check . && uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked python -m tools.check_workflows     # the CI rules: pinned actions, permissions, runners
+uv run --locked pytest
+uv run --locked python -m approval_gate.runtime     # the interpreter and SQLite build this would run on
+```
+
+Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped.
+
+## How it's built to hold
+
+The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/README.md):
+
+- one coordinator process will supervise workers through Linux pidfds, with no fallback (D1, D5);
+- an approval will reserve capacity in the same SQLite transaction that records it (D2);
+- a worker will settle each approval into one unique receipt in one transaction, with no in-between state to get stuck in (D3);
+- SQLite triggers will hold the invariants the code isn't trusted with alone;
+- reset and expiry will close a generation, drain its approvals, checkpoint the WAL and only then move on (D6).
+
+## Repository guardrails
+
+`.githooks/`, `scripts/guardrails.py` and `python/fieldkit/name_check.py` are installed from `field-kit`. They check the commit identity and attribution locally; CI runs the same history check on every pull request.
+
+## Licence
+
+The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.
