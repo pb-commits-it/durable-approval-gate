@@ -1,0 +1,48 @@
+/* Foundations every field-kit page shares: the focus ring, screen-reader text and the skip link.
+   Low specificity (:where) so a consumer's own rules win without !important. */
+:where(:focus-visible) {
+  outline: var(--fk-focus-width) solid var(--fk-focus-on-light);
+  outline-offset: var(--fk-focus-offset);
+  border-radius: var(--fk-focus-radius);
+}
+/* On ink, drive green or any other dark ground, the ring turns hold yellow. */
+:where(.fk-on-dark :focus-visible, .fk-on-dark:focus-visible) {
+  outline-color: var(--fk-focus-on-dark);
+}
+
+.fk-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fk-skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 14px;
+  background: var(--fk-hub-ink);
+  color: var(--fk-hub-on-ink);
+  font: var(--fk-weight-semibold) 14px/1 var(--fk-font-hub);
+  text-decoration: none;
+}
+.fk-skip:focus {
+  top: 8px;
+  outline-color: var(--fk-focus-on-dark);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(*, *::before, *::after) {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
