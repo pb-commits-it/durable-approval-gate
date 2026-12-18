@@ -1,0 +1,123 @@
+/* field-kit design tokens. Written by scripts/build-tokens.ts from tokens/tokens.json:
+   edit the JSON, then run `npm run tokens`. */
+:root {
+  /* colour: hub */
+  --fk-hub-ink: #111315;
+  --fk-hub-ink-2: #1b1e21;
+  --fk-hub-paper: #f3f3f0;
+  --fk-hub-paper-2: #fbfbf9;
+  --fk-hub-text-2: #33373c;
+  --fk-hub-graphite: #565b62;
+  --fk-hub-rule: #cfd0cb;
+  --fk-hub-signal: #e0401f;
+  --fk-hub-signal-text: #b3301a;
+  --fk-hub-signal-text-on-ink: #ff7a5c;
+  --fk-hub-on-ink: #ecece7;
+  --fk-hub-on-ink-2: #c9ccd0;
+  --fk-hub-on-ink-dim: #a9adb2;
+  --fk-hub-on-ink-faint: #6a7077;
+  /* colour: plate */
+  --fk-plate-face-top: #2a2e33;
+  --fk-plate-face-bottom: #1d2024;
+  --fk-plate-edge: #555b62;
+  --fk-plate-text: #f1f1ec;
+  --fk-plate-screw-hi: #9aa0a6;
+  --fk-plate-screw-lo: #4b5056;
+  --fk-plate-slot: #23262a;
+  --fk-plate-ring: var(--fk-hub-ink);
+  /* colour: focus */
+  --fk-focus-on-light: var(--fk-a-ink);
+  --fk-focus-on-dark: var(--fk-a-hold);
+  /* colour: a */
+  --fk-a-ink: #151a18;
+  --fk-a-paper: #eef0e9;
+  --fk-a-paper-2: #f8f9f5;
+  --fk-a-steel: #4a5550;
+  --fk-a-rule: #c5ccc3;
+  --fk-a-green: #1e4a3a;
+  --fk-a-green-2: #2f6450;
+  --fk-a-green-ink: #1b4334;
+  --fk-a-on-green: #d5ded8;
+  --fk-a-on-green-dim: #cbd6cf;
+  --fk-a-hold: #f2c12e;
+  --fk-a-hold-2: #fbe9a8;
+  --fk-a-hold-ink: #5f4700;
+  --fk-a-stop: #c92a1c;
+  --fk-a-on-stop: #ffffff;
+  --fk-a-stop-ink: #a12013;
+  --fk-a-greenbar: #dde8db;
+  --fk-a-ok: #2f9a5f;
+  /* colour: b */
+  --fk-b-ink: #1f3354;
+  --fk-b-mercury: #c9d2dc;
+  --fk-b-accent: #b8402f;
+  --fk-b-ground: #f5f6f8;
+  /* colour: c */
+  --fk-c-ink: #262626;
+  --fk-c-accent: #e46a1b;
+  --fk-c-sand: #d9c9a3;
+  --fk-c-ground: #f4f1ea;
+  /* colour: d */
+  --fk-d-ink: #0f5257;
+  --fk-d-accent: #b8893b;
+  --fk-d-ground: #e6e2d8;
+  /* colour: e */
+  --fk-e-ink: #1f4fbf;
+  --fk-e-accent: #d2463a;
+  --fk-e-accent-text: #c13a2f;
+  --fk-e-ground: #f4f6fa;
+  /* font */
+  --fk-font-hub: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  --fk-font-mono: 'Martian Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --fk-font-a-display: 'Big Shoulders Display', 'Arial Narrow', ui-sans-serif, sans-serif;
+  --fk-font-a-text: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  /* size */
+  --fk-size-plate: 10.5px;
+  --fk-size-plate-phone: 8.5px;
+  --fk-size-caption: 12px;
+  --fk-size-bar: 13px;
+  --fk-size-small: 14.5px;
+  --fk-size-body: 17px;
+  --fk-size-lead: 19px;
+  --fk-size-lead-phone: 16.5px;
+  --fk-size-title: 24px;
+  --fk-size-heading: 46px;
+  --fk-size-heading-phone: 32px;
+  --fk-size-display: 84px;
+  --fk-size-display-phone: 50px;
+  /* leading */
+  --fk-leading-display: 0.95;
+  --fk-leading-heading: 1.05;
+  --fk-leading-snug: 1.25;
+  --fk-leading-body: 1.5;
+  /* weight */
+  --fk-weight-regular: 400;
+  --fk-weight-medium: 500;
+  --fk-weight-semibold: 600;
+  --fk-weight-bold: 700;
+  --fk-weight-a-display: 860;
+  /* tracking */
+  --fk-tracking-display: -0.035em;
+  --fk-tracking-heading: -0.02em;
+  --fk-tracking-caps: 0.08em;
+  /* space */
+  --fk-space-1: 4px;
+  --fk-space-2: 8px;
+  --fk-space-3: 12px;
+  --fk-space-4: 16px;
+  --fk-space-5: 24px;
+  --fk-space-6: 32px;
+  --fk-space-7: 48px;
+  --fk-space-8: 64px;
+  --fk-space-9: 72px;
+  /* layout */
+  --fk-layout-measure: 1344px;
+  --fk-layout-gutter: 48px;
+  --fk-layout-gutter-phone: 18px;
+  --fk-layout-chrome-height: 40px;
+  --fk-layout-phone-max: 899px;
+  /* focus */
+  --fk-focus-width: 3px;
+  --fk-focus-offset: 3px;
+  --fk-focus-radius: 2px;
+}

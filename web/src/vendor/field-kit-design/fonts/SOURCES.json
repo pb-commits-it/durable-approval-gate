@@ -1,0 +1,120 @@
+{
+  "about": "Written by tools/subset_fonts.py. Every face is self-hosted, subset and under the SIL Open Font License 1.1.",
+  "subsetter": {
+    "fonttools": "4.69.1",
+    "features": [
+      "kern",
+      "liga",
+      "calt",
+      "tnum",
+      "lnum",
+      "case"
+    ],
+    "hinting": false
+  },
+  "glyphs": "Printable ASCII (U+0020 to U+007E) plus: U+00A0 ·—–‘’“”…→←↑↓↗×≤≥•°§±½№✓",
+  "fonts": [
+    {
+      "file": "instrument-sans-var.woff2",
+      "family": "Instrument Sans",
+      "weights": "400 700",
+      "role": "Hub type: pages, hub bar, links",
+      "copyright": "Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)",
+      "license": "OFL-1.1",
+      "license_file": "licenses/instrument-sans-OFL.txt",
+      "source": {
+        "npm": "@fontsource-variable/instrument-sans",
+        "version": "5.3.1",
+        "file": "files/instrument-sans-latin-standard-normal.woff2"
+      },
+      "axes": {
+        "wdth": 100,
+        "wght": [
+          400,
+          700
+        ]
+      },
+      "bytes": 20812,
+      "sha256": "0a9f38d35bcc3e9474dea404a348036bad363587da68de3f9420481a988a2cdf"
+    },
+    {
+      "file": "martian-mono-var.woff2",
+      "family": "Martian Mono",
+      "weights": "300 600",
+      "role": "The plate, readouts, IDs and amounts (shared by every client)",
+      "copyright": "Copyright 2020 The Martian Mono Project Authors (https://github.com/evilmartians/mono)",
+      "license": "OFL-1.1",
+      "license_file": "licenses/martian-mono-OFL.txt",
+      "source": {
+        "npm": "@fontsource-variable/martian-mono",
+        "version": "5.3.1",
+        "file": "files/martian-mono-latin-standard-normal.woff2"
+      },
+      "axes": {
+        "wdth": 87.5,
+        "wght": [
+          300,
+          600
+        ]
+      },
+      "bytes": 11640,
+      "sha256": "386c3d64a79ebaf92ac171cb060a3f1845fbe5c411c55a1b606ff0851b515c0f"
+    },
+    {
+      "file": "big-shoulders-display-var.woff2",
+      "family": "Big Shoulders Display",
+      "weights": "500 900",
+      "role": "Client A display: headings, part names, tags",
+      "copyright": "Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)",
+      "license": "OFL-1.1",
+      "license_file": "licenses/big-shoulders-display-OFL.txt",
+      "source": {
+        "npm": "@fontsource-variable/big-shoulders-display",
+        "version": "5.3.1",
+        "file": "files/big-shoulders-display-latin-wght-normal.woff2"
+      },
+      "axes": {
+        "wght": [
+          500,
+          900
+        ]
+      },
+      "bytes": 15736,
+      "sha256": "945c1fede695469897c16591571bc0b9f7e9a782ead2ea40ce718138eea6181e"
+    },
+    {
+      "file": "barlow-400.woff2",
+      "family": "Barlow",
+      "weights": "400",
+      "role": "Client A text, regular",
+      "copyright": "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)",
+      "license": "OFL-1.1",
+      "license_file": "licenses/barlow-OFL.txt",
+      "source": {
+        "npm": "@fontsource/barlow",
+        "version": "5.3.1",
+        "file": "files/barlow-latin-400-normal.woff2"
+      },
+      "axes": {},
+      "bytes": 8960,
+      "sha256": "2775224081e1aff06b38684adad3a2c11ae8909ef343dba80979f3276595d778"
+    },
+    {
+      "file": "barlow-600.woff2",
+      "family": "Barlow",
+      "weights": "600",
+      "role": "Client A text, semibold",
+      "copyright": "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)",
+      "license": "OFL-1.1",
+      "license_file": "licenses/barlow-OFL.txt",
+      "source": {
+        "npm": "@fontsource/barlow",
+        "version": "5.3.1",
+        "file": "files/barlow-latin-600-normal.woff2"
+      },
+      "axes": {},
+      "bytes": 9100,
+      "sha256": "960c451c0d8a7b67e844e3d7814c54eaaf6b9de660fc3f7faebbb5b4112ee2aa"
+    }
+  ]
+}
