@@ -143,8 +143,11 @@ class InProcessSupervisor:
             self._settle(child)
 
     async def shutdown(self) -> None:
+        """As the real supervisor stops: no exit callbacks while stopping, and every exit task awaited."""
+        self.on_exit = None
         for child in list(self.registry.values()):
             if child.kind == "demo":
                 self._finish(child, 9, None)
             elif child.task is not None:
                 await child.task
+        await asyncio.gather(*list(self._tasks), return_exceptions=True)
