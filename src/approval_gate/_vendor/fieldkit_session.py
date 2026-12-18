@@ -118,6 +118,10 @@ class SessionAuthority:
             raise ValueError("origin must be an exact scheme://host[:port] with no trailing slash")
         if lifetime_s <= 0:
             raise ValueError("lifetime must be positive")
+        if not (0 <= ipv4_prefix <= 32 and 0 <= ipv6_prefix <= 128):
+            raise ValueError("prefix lengths must be 0-32 for IPv4 and 0-128 for IPv6")
+        if busy_timeout_ms < 0:
+            raise ValueError("busy timeout must not be negative")
         self.path = path
         self.origin = origin
         self.lifetime_ms = lifetime_s * 1000
@@ -133,6 +137,8 @@ class SessionAuthority:
     # ---- storage -----------------------------------------------------------------------------
 
     def open(self) -> None:
+        """Open the registry, creating it on first use. If any step fails, its connection is closed and the
+        authority stays closed: no connection and no key, so nothing can be read or keyed through it."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(
             f"file:{urllib.parse.quote(str(self.path))}?mode=rwc",
@@ -141,12 +147,22 @@ class SessionAuthority:
             timeout=self.busy_timeout_ms / 1000,
             check_same_thread=False,
         )
-        conn.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)}")
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = FULL")
-        conn.execute("PRAGMA foreign_keys = ON")
-        self._conn = conn
-        self._check_pragmas()
+        try:
+            conn.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout_ms)}")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = FULL")
+            conn.execute("PRAGMA foreign_keys = ON")
+            self._check_pragmas(conn)
+            key = self._network_key(conn)
+        except BaseException:
+            conn.close()
+            raise
+        with self._lock:
+            self._conn, self._key = conn, key
+
+    @staticmethod
+    def _network_key(conn: sqlite3.Connection) -> bytes:
+        """Create the schema and key on first use, check the schema version, and return the key."""
         try:
             conn.execute("BEGIN IMMEDIATE")
             exists = conn.execute(
@@ -169,12 +185,14 @@ class SessionAuthority:
             raise
         if row is None or row[0] != SCHEMA_VERSION:
             raise RuntimeError("session registry has an unexpected schema version")
-        self._key = bytes(row[1])
+        return bytes(row[1])
 
     def close(self) -> None:
-        if self._conn is not None:
-            self._conn.close()
+        with self._lock:  # never under a call in progress on another thread
+            if self._conn is not None:
+                self._conn.close()
             self._conn = None
+            self._key = b""
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -182,18 +200,18 @@ class SessionAuthority:
             raise RuntimeError("session registry is not open")
         return self._conn
 
-    def _check_pragmas(self) -> None:
+    def _check_pragmas(self, conn: sqlite3.Connection) -> None:
         got = (
-            self.conn.execute("PRAGMA journal_mode").fetchone()[0],
-            self.conn.execute("PRAGMA synchronous").fetchone()[0],
-            self.conn.execute("PRAGMA foreign_keys").fetchone()[0],
-            self.conn.execute("PRAGMA busy_timeout").fetchone()[0],
+            conn.execute("PRAGMA journal_mode").fetchone()[0],
+            conn.execute("PRAGMA synchronous").fetchone()[0],
+            conn.execute("PRAGMA foreign_keys").fetchone()[0],
+            conn.execute("PRAGMA busy_timeout").fetchone()[0],
         )
         if got != ("wal", 2, 1, int(self.busy_timeout_ms)):
             raise RuntimeError(f"session registry settings differ from the contract: {got}")
 
     def _begin(self) -> None:
-        self._check_pragmas()
+        self._check_pragmas(self.conn)
         try:
             self.conn.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
@@ -249,7 +267,10 @@ class SessionAuthority:
     # ---- minting -----------------------------------------------------------------------------
 
     def _key_for(self, value: str) -> str:
-        return hmac.new(self._key, value.encode(), hashlib.sha256).hexdigest()
+        key = self._key  # read once: close() clears it, and an empty key would be no key at all
+        if len(key) != 32:
+            raise RuntimeError("session registry is not open")
+        return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()
 
     def network_keys(self, address: str) -> tuple[str, str]:
         """Keyed hashes of an address and its prefix, for a service's own per-source budgets.

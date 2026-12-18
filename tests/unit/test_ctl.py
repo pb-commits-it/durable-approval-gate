@@ -65,7 +65,13 @@ async def test_anything_else_is_refused(short_dir: Path, payload: bytes) -> None
 
 async def test_another_uid_gets_nothing(short_dir: Path) -> None:
     server, ticks = await serve_with(short_dir / "ctl.sock", os.getuid() + 1)
-    assert await raw_send(short_dir / "ctl.sock", ctl.TICK) == b"" and ticks == []
+    try:
+        reply = await raw_send(short_dir / "ctl.sock", ctl.TICK)
+    except (ConnectionResetError, BrokenPipeError):
+        # The server closes without reading. Linux then resets the connection while the client is still
+        # writing; macOS ends it with EOF. Either way the client gets no reply.
+        reply = b""
+    assert reply == b"" and ticks == []
     server.close()
 
 
