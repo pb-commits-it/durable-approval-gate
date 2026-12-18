@@ -19,5 +19,6 @@
 | [0015](0015-ledger-storage-details.md) | Ledger storage details |
 | [0016](0016-kill-test-harness.md) | The kill-test harness and its receipts |
 | [0017](0017-api-and-sessions.md) | API v1 and visitor sessions |
+| [0018](0018-deploy-drafts-and-worker-containment.md) | Deploy drafts and worker containment |
 
 D1–D11 come from the project architecture. 0012 onwards fill in detail it leaves open, consistent with it.

@@ -8,7 +8,7 @@ That is the whole demo. The support desk of Cotter & Key, a fictional parts dist
 
 ## Status
 
-In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, and API v1 with field-kit's visitor-session authority. The console is **planned** for the next slice. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step). The console is being built in its own slice. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
 
 ## What's real and what's an example
 
