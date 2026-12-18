@@ -14,12 +14,19 @@ FORBIDDEN_TEXT = (b"KILLTEST_", b"apply.before_commit", b"apply.after_commit", b
 
 
 def check(wheel: Path) -> list[str]:
+    if not wheel.is_file():
+        return [f"{wheel}: not a file"]
     problems: list[str] = []
     with zipfile.ZipFile(wheel) as zf:
         names = zf.namelist()
         if not any(n.startswith("approval_gate/") for n in names):
             problems.append(f"{wheel.name}: no approval_gate package inside")
         for name in names:
+            if not (
+                name.startswith("approval_gate/")
+                or (name.startswith("durable_approval_gate-") and ".dist-info/" in name)
+            ):
+                problems.append(f"{wheel.name}: unexpected entry {name}")
             if any(f in name for f in FORBIDDEN_PATHS):
                 problems.append(f"{wheel.name}: test-only path {name}")
             elif name.endswith(".py"):

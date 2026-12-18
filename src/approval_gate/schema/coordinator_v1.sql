@@ -5,7 +5,7 @@ CREATE TABLE sandbox (
   sandbox_id TEXT PRIMARY KEY,
   session_hash TEXT NOT NULL UNIQUE,
   active_generation INTEGER NOT NULL CHECK (active_generation >= 1),
-  status TEXT NOT NULL CHECK (status IN ('open', 'closing', 'inactive', 'breaker_open')),
+  status TEXT NOT NULL CHECK (status IN ('open', 'closing', 'inactive', 'breaker_open', 'quarantined')),
   visitor_deadline TEXT NOT NULL,
   created_at TEXT NOT NULL
 ) STRICT;

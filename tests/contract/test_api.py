@@ -319,3 +319,16 @@ async def test_health_reads_state_on_the_right_thread(stack: Stack) -> None:
     await stack.start()
     body = (await stack.client.get("/healthz")).json()
     assert body["checks"]["storage"] == "ok" and body["checks"]["sandboxes_open"] == 1
+
+
+async def test_a_quarantined_sandbox_refuses_reset_and_mutations(stack: Stack) -> None:
+    await stack.start()
+    sandbox_id = (await stack.get("/sandbox")).json()["sandbox_id"]
+    stack.coordinator._quarantine(sandbox_id, "test")
+    r = await stack.post("/sandbox/reset")
+    assert r.status_code == 409 and r.json()["error"] == "quarantined"
+    assert (
+        await stack.post("/actions", {"client_request_id": "click-q-0001", "run_id": "R-12", "step": 1})
+    ).status_code == 409
+    health = await stack.client.get("/healthz")
+    assert health.status_code == 503 and health.json()["checks"]["quarantined"] == 1
