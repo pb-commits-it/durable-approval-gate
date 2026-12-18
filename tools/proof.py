@@ -51,10 +51,10 @@ CASES: dict[str, tuple[str, str]] = {
     "L4": ("One wedged sandbox while another completes", "settled"),
     "L5": ("Long reader, then a completed post-drain TRUNCATE", "settled"),
 }
-SHA = re.compile(r"^[0-9a-f]{40}$")
+SHA = re.compile(r"[0-9a-f]{40}")
 MAIN = "refs/heads/main"
 COUNTED_FROM = "push runs on main"
-CI_RUN = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+$")
+CI_RUN = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+")
 REQUIRED = (
     "schema",
     "case",
@@ -101,7 +101,7 @@ def problems_with(r: Any) -> list[str]:
         for key in ("kernel", "filesystem", "commit"):
             if not _optional_str(env.get(key)):
                 out.append(f"environment.{key} is not a string")
-        if "head_commit" in env and not (isinstance(env["head_commit"], str) and SHA.match(env["head_commit"])):
+        if "head_commit" in env and not (isinstance(env["head_commit"], str) and SHA.fullmatch(env["head_commit"])):
             out.append("environment.head_commit is not a 40-hex commit SHA")
         for key in ("event", "ref"):
             if not _optional_str(env["ci"].get(key)):
@@ -110,7 +110,7 @@ def problems_with(r: Any) -> list[str]:
             if not _optional_str(env["runtime"].get(key)):
                 out.append(f"environment.runtime.{key} is not a string")
         url = env["ci"].get("url")
-        if url is not None and not (isinstance(url, str) and CI_RUN.match(url)):
+        if url is not None and not (isinstance(url, str) and CI_RUN.fullmatch(url)):
             out.append("environment.ci.url is not a GitHub Actions run")
     if out:
         return out  # the checks below need the types above
@@ -148,7 +148,7 @@ def not_counted(r: dict[str, Any]) -> str | None:
         return f"a {ci['event']} run, whose commit is not on main; only {COUNTED_FROM} count"
     if ci.get("ref") != MAIN:
         return f"a push to {ci.get('ref')!r}; only {COUNTED_FROM} count"
-    if not (isinstance(env.get("commit"), str) and SHA.match(env["commit"])):
+    if not (isinstance(env.get("commit"), str) and SHA.fullmatch(env["commit"])):
         return "a push run on main without a full commit SHA"
     return None
 
