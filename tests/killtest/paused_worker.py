@@ -1,10 +1,13 @@
 """Test build of the worker: the production worker plus pause points. Never part of a release.
 
 Environment:
-- ``KILLTEST_PAUSE``: ``apply.before_begin``, ``apply.before_commit`` or ``apply.after_commit``;
+- ``KILLTEST_PAUSE``: ``apply.before_begin``, ``apply.before_commit`` or ``apply.after_commit``; or
+  ``KILLTEST_PAUSE_FILE``: a file holding that name, read when the worker starts (so one supervisor can start a
+  paused worker, then an unpaused one);
 - ``KILLTEST_DIR``: where ``<point>.reached`` is written when the worker reaches the pause point; it then blocks
   until it is killed (it never resumes on its own within the test's lifetime);
-- ``KILLTEST_FAIL``: when set, the worker exits 75 (an operational failure) instead of settling;
+- ``KILLTEST_FAIL``: when set, the worker exits 75 (an operational failure) instead of settling; or
+  ``KILLTEST_FAIL_FILE``: a file of lines; if any line occurs in this worker's ledger path, it exits 75;
 - ``KILLTEST_FD_REPORT``: a path; before the handshake the worker writes its open descriptor numbers there.
 """
 
@@ -43,13 +46,20 @@ def main() -> int:
     report = os.environ.get("KILLTEST_FD_REPORT")
     if report:
         Path(report).write_text(" ".join(str(fd) for fd in procinfo.open_fds()))
-    if os.environ.get("KILLTEST_FAIL"):
+    args = sys.argv[1:]
+    ledger = Path(args[args.index("--ledger") + 1])
+    fail_file = os.environ.get("KILLTEST_FAIL_FILE")
+    failing = (
+        [ln for ln in Path(fail_file).read_text().splitlines() if ln] if fail_file and Path(fail_file).exists() else []
+    )
+    if os.environ.get("KILLTEST_FAIL") or any(s in str(ledger) for s in failing):
         sys.stdin.buffer.readline()
         return worker.EXIT_OPERATIONAL
     point = os.environ.get("KILLTEST_PAUSE")
+    pause_file = os.environ.get("KILLTEST_PAUSE_FILE")
+    if not point and pause_file and Path(pause_file).exists():
+        point = Path(pause_file).read_text().strip() or None
     hooks = Pause(point, Path(os.environ["KILLTEST_DIR"])) if point else None
-    args = sys.argv[1:]
-    ledger = Path(args[args.index("--ledger") + 1])
     instance = args[args.index("--instance") + 1]
     mode = args[args.index("--mode") + 1]
     return worker.run(ledger, instance=instance, mode=mode, stdin=sys.stdin.buffer, hooks=hooks)
