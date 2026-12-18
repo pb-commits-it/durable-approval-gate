@@ -1,0 +1,309 @@
+{
+  "accounts": [
+    {
+      "account_id": "ACCT-1186",
+      "name": "Synthetic customer 1186"
+    },
+    {
+      "account_id": "ACCT-2290",
+      "name": "Synthetic customer 2290"
+    },
+    {
+      "account_id": "ACCT-3317",
+      "name": "Synthetic customer 3317"
+    },
+    {
+      "account_id": "ACCT-4471",
+      "name": "Synthetic customer 4471"
+    }
+  ],
+  "example_proposals": [
+    {
+      "account_id": "ACCT-2290",
+      "action_id": "A-1033",
+      "amount_cents": 4210,
+      "line_id": "88-4731-2",
+      "needs_person": false,
+      "operation": "credit",
+      "run_id": "R-01",
+      "ticket_id": "T-5470"
+    },
+    {
+      "account_id": "ACCT-1186",
+      "action_id": "A-1034",
+      "amount_cents": 31800,
+      "line_id": "88-4740-1",
+      "needs_person": false,
+      "operation": "return_credit",
+      "run_id": "R-02",
+      "ticket_id": "T-5474"
+    },
+    {
+      "account_id": "ACCT-4471",
+      "action_id": "A-1035",
+      "amount_cents": 105000,
+      "line_id": "88-4748-3",
+      "needs_person": true,
+      "operation": "credit",
+      "run_id": "R-03",
+      "ticket_id": "T-5479"
+    },
+    {
+      "account_id": "ACCT-3317",
+      "action_id": "A-1036",
+      "amount_cents": 7525,
+      "line_id": "88-4752-1",
+      "needs_person": false,
+      "operation": "credit",
+      "run_id": "R-04",
+      "ticket_id": "T-5483"
+    },
+    {
+      "account_id": "ACCT-2290",
+      "action_id": "A-1037",
+      "amount_cents": 26000,
+      "line_id": "88-4755-4",
+      "needs_person": false,
+      "operation": "return_credit",
+      "run_id": "R-05",
+      "ticket_id": "T-5490"
+    },
+    {
+      "account_id": "ACCT-1186",
+      "action_id": "A-1038",
+      "amount_cents": 64000,
+      "line_id": "88-4760-2",
+      "needs_person": true,
+      "operation": "credit",
+      "run_id": "R-06",
+      "ticket_id": "T-5496"
+    },
+    {
+      "account_id": "ACCT-3317",
+      "action_id": "A-1039",
+      "amount_cents": 21400,
+      "line_id": "88-4762-4",
+      "needs_person": false,
+      "operation": "return_credit",
+      "run_id": "R-07",
+      "ticket_id": "T-5502"
+    },
+    {
+      "account_id": "ACCT-2290",
+      "action_id": "A-1040",
+      "amount_cents": 8640,
+      "line_id": "88-4770-F",
+      "needs_person": false,
+      "operation": "credit",
+      "run_id": "R-08",
+      "ticket_id": "T-5508"
+    },
+    {
+      "account_id": "ACCT-1186",
+      "action_id": "A-1041",
+      "amount_cents": 190000,
+      "line_id": "88-4783-1",
+      "needs_person": true,
+      "operation": "credit",
+      "run_id": "R-09",
+      "ticket_id": "T-5511"
+    },
+    {
+      "account_id": "ACCT-4471",
+      "action_id": "A-1042",
+      "amount_cents": 124000,
+      "line_id": "88-4841-3",
+      "needs_person": true,
+      "operation": "credit",
+      "run_id": "R-10",
+      "ticket_id": "T-5517"
+    },
+    {
+      "account_id": "ACCT-3317",
+      "action_id": "A-1043",
+      "amount_cents": 61250,
+      "line_id": "88-4857-1",
+      "needs_person": true,
+      "operation": "return_credit",
+      "run_id": "R-11",
+      "ticket_id": "T-5519"
+    }
+  ],
+  "labels": [
+    "Demo · fictional client",
+    "Synthetic data",
+    "Example proposals"
+  ],
+  "note": "The queue before a sandbox exists. Nothing here has been approved, applied or run.",
+  "order_lines": [
+    {
+      "account_id": "ACCT-2290",
+      "description": "Deep-groove ball bearing 6204-2RS ×10",
+      "invoiced_cents": 12630,
+      "line_id": "88-4731-2",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-1186",
+      "description": "Jaw coupling, L100 ×2",
+      "invoiced_cents": 31800,
+      "line_id": "88-4740-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-4471",
+      "description": "Worm gear reducer, 20:1",
+      "invoiced_cents": 105000,
+      "line_id": "88-4748-3",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-3317",
+      "description": "Hydraulic hose, R2 1/2 in, 25 ft",
+      "invoiced_cents": 15050,
+      "line_id": "88-4752-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-2290",
+      "description": "Gear pump, 8 gpm",
+      "invoiced_cents": 26000,
+      "line_id": "88-4755-4",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-1186",
+      "description": "Electric motor, TEFC 2 hp",
+      "invoiced_cents": 64000,
+      "line_id": "88-4760-2",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-3317",
+      "description": "Shaft seal, 2 in",
+      "invoiced_cents": 21400,
+      "line_id": "88-4762-4",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-2290",
+      "description": "Freight, LTL",
+      "invoiced_cents": 8640,
+      "line_id": "88-4770-F",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-1186",
+      "description": "Gearmotor, 1 hp",
+      "invoiced_cents": 190000,
+      "line_id": "88-4783-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-4471",
+      "description": "Flange bearing housing ×4",
+      "invoiced_cents": 124000,
+      "line_id": "88-4841-3",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-3317",
+      "description": "Roller chain #60, 10 ft ×5",
+      "invoiced_cents": 61250,
+      "line_id": "88-4857-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-4471",
+      "description": "Pillow-block bearing housing, cast iron ×2",
+      "invoiced_cents": 138000,
+      "line_id": "88-4916-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-2290",
+      "description": "Freight, LTL",
+      "invoiced_cents": 8640,
+      "line_id": "88-4920-F",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-3317",
+      "description": "V-belt, B-section ×12",
+      "invoiced_cents": 49980,
+      "line_id": "88-4893-2",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-1186",
+      "description": "Hydraulic hose reel, 50 ft",
+      "invoiced_cents": 50000,
+      "line_id": "88-4901-1",
+      "returned": false
+    },
+    {
+      "account_id": "ACCT-4471",
+      "description": "Seal kit, hydraulic cylinder",
+      "invoiced_cents": 21400,
+      "line_id": "88-4777-2",
+      "returned": true
+    }
+  ],
+  "policy": {
+    "threshold_cents": 50000,
+    "version": "v1"
+  },
+  "schema": "approval-gate.seed-view.v1",
+  "seed": {
+    "generator_version": 1,
+    "name": "client-a-support-desk",
+    "sha256": "325d99148049631f44b38e45c6074311975c9be458d7cc4a582bcf3061d3caba"
+  },
+  "visitor_runs": [
+    {
+      "account_id": "ACCT-4471",
+      "amount_cents": 138000,
+      "line_id": "88-4916-1",
+      "operation": "credit",
+      "run_id": "R-12",
+      "step": 1,
+      "ticket_id": "T-5521"
+    },
+    {
+      "account_id": "ACCT-2290",
+      "amount_cents": 8640,
+      "line_id": "88-4920-F",
+      "operation": "credit",
+      "run_id": "R-13",
+      "step": 1,
+      "ticket_id": "T-5534"
+    },
+    {
+      "account_id": "ACCT-3317",
+      "amount_cents": 49980,
+      "line_id": "88-4893-2",
+      "operation": "return_credit",
+      "run_id": "R-14",
+      "step": 1,
+      "ticket_id": "T-5540"
+    },
+    {
+      "account_id": "ACCT-1186",
+      "amount_cents": 50000,
+      "line_id": "88-4901-1",
+      "operation": "return_credit",
+      "run_id": "R-15",
+      "step": 1,
+      "ticket_id": "T-5547"
+    },
+    {
+      "account_id": "ACCT-4471",
+      "amount_cents": 21400,
+      "line_id": "88-4777-2",
+      "operation": "return_credit",
+      "run_id": "R-16",
+      "step": 1,
+      "ticket_id": "T-5552"
+    }
+  ]
+}

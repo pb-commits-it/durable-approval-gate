@@ -1,0 +1,55 @@
+{
+  "schema": "field.binaries.v1",
+  "files": [
+    {
+      "path": "web/src/vendor/field-kit-design/fonts/barlow-400.woff2",
+      "sha256": "2775224081e1aff06b38684adad3a2c11ae8909ef343dba80979f3276595d778",
+      "bytes": 8960,
+      "kind": "font",
+      "license": "OFL-1.1",
+      "license_path": "web/src/vendor/field-kit-design/fonts/licenses/barlow-OFL.txt",
+      "source_url": "https://registry.npmjs.org/@fontsource/barlow/-/barlow-5.3.1.tgz",
+      "upstream_version": "5.3.1"
+    },
+    {
+      "path": "web/src/vendor/field-kit-design/fonts/barlow-600.woff2",
+      "sha256": "960c451c0d8a7b67e844e3d7814c54eaaf6b9de660fc3f7faebbb5b4112ee2aa",
+      "bytes": 9100,
+      "kind": "font",
+      "license": "OFL-1.1",
+      "license_path": "web/src/vendor/field-kit-design/fonts/licenses/barlow-OFL.txt",
+      "source_url": "https://registry.npmjs.org/@fontsource/barlow/-/barlow-5.3.1.tgz",
+      "upstream_version": "5.3.1"
+    },
+    {
+      "path": "web/src/vendor/field-kit-design/fonts/big-shoulders-display-var.woff2",
+      "sha256": "945c1fede695469897c16591571bc0b9f7e9a782ead2ea40ce718138eea6181e",
+      "bytes": 15736,
+      "kind": "font",
+      "license": "OFL-1.1",
+      "license_path": "web/src/vendor/field-kit-design/fonts/licenses/big-shoulders-display-OFL.txt",
+      "source_url": "https://registry.npmjs.org/@fontsource-variable/big-shoulders-display/-/big-shoulders-display-5.3.1.tgz",
+      "upstream_version": "5.3.1"
+    },
+    {
+      "path": "web/src/vendor/field-kit-design/fonts/instrument-sans-var.woff2",
+      "sha256": "0a9f38d35bcc3e9474dea404a348036bad363587da68de3f9420481a988a2cdf",
+      "bytes": 20812,
+      "kind": "font",
+      "license": "OFL-1.1",
+      "license_path": "web/src/vendor/field-kit-design/fonts/licenses/instrument-sans-OFL.txt",
+      "source_url": "https://registry.npmjs.org/@fontsource-variable/instrument-sans/-/instrument-sans-5.3.1.tgz",
+      "upstream_version": "5.3.1"
+    },
+    {
+      "path": "web/src/vendor/field-kit-design/fonts/martian-mono-var.woff2",
+      "sha256": "386c3d64a79ebaf92ac171cb060a3f1845fbe5c411c55a1b606ff0851b515c0f",
+      "bytes": 11640,
+      "kind": "font",
+      "license": "OFL-1.1",
+      "license_path": "web/src/vendor/field-kit-design/fonts/licenses/martian-mono-OFL.txt",
+      "source_url": "https://registry.npmjs.org/@fontsource-variable/martian-mono/-/martian-mono-5.3.1.tgz",
+      "upstream_version": "5.3.1"
+    }
+  ]
+}

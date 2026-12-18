@@ -8,7 +8,7 @@ That is the whole demo. The support desk of Cotter & Key, a fictional parts dist
 
 ## Status
 
-In development, built in reviewed slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step). The console is being built in its own slice. The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
+In development, built in slices. So far: the toolchain, the runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor, the worker, the coordinator's closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, the console (`web/`, [ADR 0018](docs/adr/0018-console-on-the-real-api.md)), which runs on API v1: its first view is the static seed, and after Start the demo everything on it comes from the API and the event stream, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step). The kill-test matrix has not run yet: it needs Linux, and runs in CI once the repository exists. Nothing is deployed and nothing is live on the internet. The kill-test results are **to be measured**: they come only from the Linux CI matrix, which hasn't run yet. The agent's proposals will be fixed examples written for this demo; no model runs anywhere in it.
 
 ## What's real and what's an example
 
@@ -27,6 +27,12 @@ uv run --locked mypy
 uv run --locked python -m tools.check_workflows     # the CI rules: pinned actions, permissions, runners
 uv run --locked pytest
 uv run --locked python -m approval_gate.runtime     # the interpreter and SQLite build this would run on
+```
+
+The console's checks (Node 24.8.0) are in [`web/README.md`](web/README.md):
+
+```sh
+cd web && npm ci --ignore-scripts && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 Tests that need Linux (pidfd) are skipped by name on other systems and reported as skipped. `tests/local/` kills real worker processes at each settlement pause point on any POSIX system, as a development check; kill-test results come only from the Linux CI matrix (`tests/killtest/`).
@@ -55,4 +61,4 @@ On Linux this runs the real pidfd supervisor. On macOS the service runs, but no 
 
 ## Licence
 
-The code is MIT-licensed (`LICENSE`). Third-party files vendored into the repository keep their own licences, and the licence text sits beside them.
+The code is MIT-licensed (`LICENSE`). The vendored fonts in `web/src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1, with the licence texts beside them in `fonts/licenses/`.
