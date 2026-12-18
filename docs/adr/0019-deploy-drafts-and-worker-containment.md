@@ -1,4 +1,4 @@
-# 0018 · Deploy drafts and worker containment
+# 0019 · Deploy drafts and worker containment
 
 Status: accepted for the build, as drafts. Deploying is Paul's G-DEPLOY. Consistent with the architecture's section 2, D1, D8 and D9, and platform ADRs 005, 007 and 008.
 
