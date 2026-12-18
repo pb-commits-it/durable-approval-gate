@@ -1,7 +1,7 @@
 {
   "source": "field-kit",
   "package": "@field-kit/design",
-  "commit": "267b732f4dc82de7fb6e8013281abad5f9c4103b",
+  "commit": "4c93048830f04846f525746f1b6e765e60431bca",
   "files": {
     "packages/design/css/tokens.css": {
       "to": "web/src/vendor/field-kit-design/css/tokens.css",
