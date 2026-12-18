@@ -35,9 +35,9 @@ from typing import Any, Literal, Protocol
 from . import config, db
 from .ledger import Ledger, utc_now
 from .seed import CLIENT_A, SeedData
-from .supervisor import Child, Kind, NoLiveWorker, SlotsFull, WorkerExit
+from .supervisor import Child, Kind, NoLiveWorker, PidfdUnavailable, SlotsFull, WorkerExit
 
-Status = Literal["open", "closing", "inactive", "breaker_open"]
+Status = Literal["open", "closing", "inactive", "breaker_open", "quarantined"]
 
 
 class AdmissionRefused(Exception):
@@ -140,6 +140,7 @@ class Coordinator:
         self.retention_s = retention_s
         self.alarms: list[dict[str, str]] = []
         self.closures: dict[str, asyncio.Task[None]] = {}
+        self.recoveries: dict[str, asyncio.Task[None]] = {}
         self._conn: sqlite3.Connection | None = None
 
     # ---- storage ------------------------------------------------------------------------------------------------
@@ -236,6 +237,7 @@ class Coordinator:
         await self._materialize(sandbox_id, 1, now)
         sandbox = self.sandbox(sandbox_id)
         assert sandbox is not None
+        self._start_recovery(sandbox_id, 1)  # the seed's policy approvals settle without waiting for a demo
         return sandbox, True
 
     async def _materialize(self, sandbox_id: str, generation: int, now: str) -> None:
@@ -262,32 +264,40 @@ class Coordinator:
                 (sandbox_id, generation),
             )
 
-    def check_admission(self, sandbox: Sandbox, now: str | None = None) -> None:
+    def fresh(self, sandbox: Sandbox | str) -> Sandbox:
+        """The sandbox as committed now. Every decision reads this, never a caller's earlier snapshot."""
+        sandbox_id = sandbox if isinstance(sandbox, str) else sandbox.sandbox_id
+        current = self.sandbox(sandbox_id)
+        if current is None:
+            raise AdmissionRefused("no_sandbox")
+        return current
+
+    def check_admission(self, sandbox: Sandbox, now: str | None = None) -> Sandbox:
         now = now or utc_now()
-        if sandbox.status == "breaker_open":
-            raise AdmissionRefused("breaker_open")
-        if sandbox.status == "closing":
-            raise AdmissionRefused("closing")
-        if sandbox.status == "inactive" or now >= sandbox.visitor_deadline:
+        current = self.fresh(sandbox)
+        if current.status in ("breaker_open", "quarantined", "closing"):
+            raise AdmissionRefused(current.status)
+        if current.status == "inactive" or now >= current.visitor_deadline:
             raise AdmissionRefused("expired")
+        return current
 
     async def admit_mutation(self, sandbox: Sandbox, *, now: str | None = None) -> int:
         """Check admission, then make sure the active generation's file exists (lazy creation). Returns g."""
         now = now or utc_now()
-        self.check_admission(sandbox, now)
-        g = sandbox.active_generation
-        row = self.generation(sandbox.sandbox_id, g)
+        current = self.check_admission(sandbox, now)
+        g = current.active_generation
+        row = self.generation(current.sandbox_id, g)
         if row is None:
             with self._write() as c:
                 c.execute(
                     "INSERT OR IGNORE INTO generation (sandbox_id, generation, file_state, created_at)"
                     " VALUES (?, ?, 'creating', ?)",
-                    (sandbox.sandbox_id, g, now),
+                    (current.sandbox_id, g, now),
                 )
-            row = self.generation(sandbox.sandbox_id, g)
+            row = self.generation(current.sandbox_id, g)
             assert row is not None
         if row.file_state == "creating":
-            await self._materialize(sandbox.sandbox_id, g, now)
+            await self._materialize(current.sandbox_id, g, now)
         elif row.file_state != "ready":
             raise AdmissionRefused("closing")
         return g
@@ -297,18 +307,19 @@ class Coordinator:
     async def request_closure(self, sandbox_id: str, reason: str, *, now: str | None = None) -> str:
         """Record the closure intent for the active generation and start (or rejoin) the closure."""
         now = now or utc_now()
-        sandbox = self.sandbox(sandbox_id)
-        if sandbox is None:
-            raise KeyError(sandbox_id)
+        sandbox = self.fresh(sandbox_id)
+        if sandbox.status == "quarantined":
+            raise AdmissionRefused("quarantined")
         g = sandbox.active_generation
         row = self.generation(sandbox_id, g)
-        if row is None or row.file_state == "creating":
-            # Nothing was ever admitted to this generation: there's no file to close or drain.
-            if reason == "reset":
-                return "nothing-to-close"
-            with self._write() as c:
-                c.execute("UPDATE sandbox SET status = 'inactive' WHERE sandbox_id = ?", (sandbox_id,))
+        if row is None:
+            # The pointer moved on and nothing was admitted to g since: there's no file to close or drain.
+            if reason != "reset":
+                with self._write() as c:
+                    c.execute("UPDATE sandbox SET status = 'inactive' WHERE sandbox_id = ?", (sandbox_id,))
             return "nothing-to-close"
+        if row.file_state == "creating":
+            await self._materialize(sandbox_id, g, now)  # finish creating it; then it closes like any other
         if row.closure_id is not None:
             closure_id = row.closure_id
         else:
@@ -330,10 +341,20 @@ class Coordinator:
         if task is None or task.done():
             self.closures[sandbox_id] = asyncio.get_running_loop().create_task(self._closure(sandbox_id, generation))
 
+    def _start_recovery(self, sandbox_id: str, generation: int) -> None:
+        """Settle accepted work outside a crash demo in a recovery slot (ADR 001: approvals always settle)."""
+        task = self.recoveries.get(sandbox_id)
+        if task is None or task.done():
+            path = self.ledger_path(sandbox_id, generation)
+            self.recoveries[sandbox_id] = asyncio.get_running_loop().create_task(
+                self._recover_open(sandbox_id, generation, path)
+            )
+
     async def wait_closure(self, sandbox_id: str) -> None:
-        task = self.closures.get(sandbox_id)
-        if task is not None:
-            await task
+        for tasks in (self.recoveries, self.closures):
+            task = tasks.get(sandbox_id)
+            if task is not None:
+                await task
 
     async def _closure(self, sandbox_id: str, g: int) -> None:
         row = self.generation(sandbox_id, g)
@@ -372,8 +393,13 @@ class Coordinator:
         # Step 4: checkpoint and truncate the WAL; a busy result is reported and retried, never bypassed.
         if row.file_state == "closed":
             while True:
-                cp = await asyncio.to_thread(self._checkpoint, path)
-                if cp:
+                try:
+                    done = await asyncio.to_thread(self._checkpoint, path)
+                except db.StorageError as exc:
+                    if not await self._failed(sandbox_id, f"checkpoint: {type(exc).__name__}: {exc}"):
+                        return
+                    continue
+                if done:
                     break
                 self.alarm("checkpoint_busy", sandbox_id, f"generation {g}: WAL checkpoint busy; retrying")
                 await asyncio.sleep(self.checkpoint_retry_ms / 1000)
@@ -390,36 +416,72 @@ class Coordinator:
             if reason == "reset":
                 c.execute(
                     "UPDATE sandbox SET active_generation = ?, status = 'open'"
-                    " WHERE sandbox_id = ? AND active_generation = ?",
+                    " WHERE sandbox_id = ? AND active_generation = ? AND status != 'quarantined'",
                     (g + 1, sandbox_id, g),
                 )
             else:
-                c.execute("UPDATE sandbox SET status = 'inactive' WHERE sandbox_id = ?", (sandbox_id,))
-            c.execute("UPDATE breaker SET failures = 0 WHERE sandbox_id = ?", (sandbox_id,))
+                c.execute(
+                    "UPDATE sandbox SET status = 'inactive' WHERE sandbox_id = ? AND status != 'quarantined'",
+                    (sandbox_id,),
+                )
+            c.execute("UPDATE breaker SET failures = 0, opened_at = NULL WHERE sandbox_id = ?", (sandbox_id,))
 
     def _checkpoint(self, path: Path) -> bool:
         with Ledger.open(path, busy_timeout_ms=self.busy_timeout_ms) as led:
             return led.checkpoint_truncate().complete
 
+    def _breaker_open(self, sandbox_id: str) -> bool:
+        return int(self.breaker(sandbox_id)["failures"]) >= self.breaker_failures
+
+    async def _failed(self, sandbox_id: str, error: str) -> bool:
+        """Count one operational failure and back off. False once the sandbox's breaker has opened."""
+        failures = self._record_failure(sandbox_id, error)
+        if failures >= self.breaker_failures:
+            return False
+        await asyncio.sleep(self.drain_backoff_ms * 2 ** (failures - 1) / 1000)
+        return True
+
     async def _drain(self, sandbox_id: str, g: int, path: Path) -> bool:
-        """Run recovery workers until no Approved action is left. False if the sandbox's breaker opened."""
-        while await asyncio.to_thread(self._approved, path) > 0:
-            if (s := self.sandbox(sandbox_id)) is not None and s.status == "breaker_open":
+        """Run recovery workers until no Approved action is left. False if the sandbox's breaker opened.
+
+        Every operational failure on the way (an unreadable file, a failed spawn, a worker exiting non-zero, no
+        pidfd on this system) counts toward that sandbox's breaker only, and never writes a conflict receipt.
+        """
+        while True:
+            if self._breaker_open(sandbox_id):
                 return False
+            try:
+                pending = await asyncio.to_thread(self._approved, path)
+            except db.StorageError as exc:
+                if not await self._failed(sandbox_id, f"read: {type(exc).__name__}: {exc}"):
+                    return False
+                continue
+            if pending == 0:
+                return True
+            running = self.supervisor.live(sandbox_id, g, "drain")
+            if running is not None:  # another drain of this generation is already at work
+                await running.exited
+                continue
             try:
                 child = await self.supervisor.spawn(sandbox_id, g, "drain", path)
             except SlotsFull:
                 await asyncio.sleep(self.drain_backoff_ms / 1000)
                 continue
+            except PidfdUnavailable as exc:
+                # No fallback (D5): without pidfd no worker can drain. Accepted work stays Approved.
+                self.alarm("worker_control_unavailable", sandbox_id, str(exc))
+                if not await self._failed(sandbox_id, f"PidfdUnavailable: {exc}"):
+                    return False
+                continue
+            except (db.StorageError, OSError) as exc:
+                if not await self._failed(sandbox_id, f"spawn: {type(exc).__name__}: {exc}"):
+                    return False
+                continue
             exit_ = await child.exited
             if exit_.code == 0:
                 self._record_success(sandbox_id)
-            else:
-                failures = self._record_failure(sandbox_id, f"drain worker exit {exit_.code} signal {exit_.signal}")
-                if failures >= self.breaker_failures:
-                    return False
-                await asyncio.sleep(self.drain_backoff_ms * 2 ** (failures - 1) / 1000)
-        return True
+            elif not await self._failed(sandbox_id, f"drain worker exit {exit_.code} signal {exit_.signal}"):
+                return False
 
     def _approved(self, path: Path) -> int:
         with Ledger.open(path, busy_timeout_ms=self.busy_timeout_ms) as led:
@@ -428,15 +490,15 @@ class Coordinator:
     async def _attempt(self, sandbox_id: str, fn: Any) -> bool:
         """Run one closure step, retrying operational failures with backoff until the breaker opens."""
         while True:
+            if self._breaker_open(sandbox_id):
+                return False
             try:
                 await asyncio.to_thread(fn)
                 self._record_success(sandbox_id)
                 return True
             except db.StorageError as exc:
-                failures = self._record_failure(sandbox_id, f"{type(exc).__name__}: {exc}")
-                if failures >= self.breaker_failures:
+                if not await self._failed(sandbox_id, f"{type(exc).__name__}: {exc}"):
                     return False
-                await asyncio.sleep(self.drain_backoff_ms * 2 ** (failures - 1) / 1000)
 
     # ---- breaker --------------------------------------------------------------------------------------------------
 
@@ -448,10 +510,13 @@ class Coordinator:
             failures = int(c.execute("SELECT failures FROM breaker WHERE sandbox_id = ?", (sandbox_id,)).fetchone()[0])
             if failures >= self.breaker_failures:
                 c.execute(
-                    "UPDATE breaker SET opened_at = ? WHERE sandbox_id = ? AND opened_at IS NULL",
+                    "UPDATE breaker SET opened_at = COALESCE(opened_at, ?) WHERE sandbox_id = ?",
                     (utc_now(), sandbox_id),
                 )
-                c.execute("UPDATE sandbox SET status = 'breaker_open' WHERE sandbox_id = ?", (sandbox_id,))
+                c.execute(
+                    "UPDATE sandbox SET status = 'breaker_open' WHERE sandbox_id = ? AND status != 'quarantined'",
+                    (sandbox_id,),
+                )
         if failures >= self.breaker_failures:
             self.alarm("breaker_open", sandbox_id, error)
         return failures
@@ -461,7 +526,11 @@ class Coordinator:
             c.execute("UPDATE breaker SET failures = 0 WHERE sandbox_id = ? AND opened_at IS NULL", (sandbox_id,))
 
     async def retry_breaker(self, sandbox_id: str) -> None:
-        """One half-open attempt for a sandbox whose breaker opened: rerun its closure or its pending drain."""
+        """One half-open attempt for a sandbox whose breaker opened: rerun its closure or its pending drain.
+
+        Admission stays closed until that attempt succeeds; one more failure reopens the breaker. A quarantined
+        sandbox (an inconsistency found at restart) is never retried here: it waits for a person.
+        """
         sandbox = self.sandbox(sandbox_id)
         if sandbox is None or sandbox.status != "breaker_open":
             return
@@ -472,36 +541,108 @@ class Coordinator:
                 "UPDATE breaker SET failures = ?, opened_at = NULL WHERE sandbox_id = ?",
                 (self.breaker_failures - 1, sandbox_id),
             )
-            new_status = "closing" if row is not None and row.closure_id is not None else "open"
-            c.execute("UPDATE sandbox SET status = ? WHERE sandbox_id = ?", (new_status, sandbox_id))
         if row is not None and row.closure_id is not None:
             self._start_closure(sandbox_id, g)
+        elif row is not None and row.file_state == "ready":
+            self._start_recovery(sandbox_id, g)
+
+    async def _recover_open(self, sandbox_id: str, g: int, path: Path) -> None:
+        if await self._drain(sandbox_id, g, path):
+            with self._write() as c:
+                c.execute(
+                    "UPDATE sandbox SET status = 'open' WHERE sandbox_id = ? AND status = 'breaker_open'",
+                    (sandbox_id,),
+                )
+                c.execute("UPDATE breaker SET failures = 0, opened_at = NULL WHERE sandbox_id = ?", (sandbox_id,))
 
     # ---- demo leases and worker controls ------------------------------------------------------------------------
 
-    async def start_demo(self, sandbox: Sandbox, *, now: str | None = None) -> tuple[Lease, Child]:
-        """Grant a finite crash-demo lease and start its dedicated worker."""
+    async def start_demo(
+        self, sandbox: Sandbox, *, source: tuple[str, str] = ("local", "local"), now: str | None = None
+    ) -> tuple[Lease, Child | None]:
+        """Grant a finite crash-demo lease and start its dedicated worker.
+
+        With no free demo slot the lease is queued (the worker is ``None``) and started when a slot frees.
+        ``source`` holds keyed hashes of the visitor's address and prefix, never the raw address.
+        """
         now = now or utc_now()
         g = await self.admit_mutation(sandbox, now=now)
         current = self.lease(sandbox.sandbox_id)
+        if current is not None and current.state == "queued":
+            return current, None
         if current is not None and current.state == "active" and current.deadline > now:
             raise LeaseRefused("lease_already_active")
-        child = await self.supervisor.spawn(sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g))
+        try:
+            child: Child | None = await self.supervisor.spawn(
+                sandbox.sandbox_id, g, "demo", self.ledger_path(sandbox.sandbox_id, g)
+            )
+        except SlotsFull:
+            child = None
         lease_id = f"ls-{secrets.token_hex(6)}"
         with self._write() as c:
-            c.execute(
-                "UPDATE demo_lease SET state = 'ended', ended_at = ?"
-                " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
-                (now, sandbox.sandbox_id),
-            )
-            c.execute(
-                "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix, state,"
-                " deadline, created_at) VALUES (?, ?, ?, 'local', 'local', 'active', ?, ?)",
-                (lease_id, sandbox.sandbox_id, g, _plus(now, self.lease_s), now),
-            )
+            still = c.execute(
+                "SELECT 1 FROM sandbox WHERE sandbox_id = ? AND status = 'open' AND active_generation = ?",
+                (sandbox.sandbox_id, g),
+            ).fetchone()
+            if still:
+                c.execute(
+                    "UPDATE demo_lease SET state = 'ended', ended_at = ?"
+                    " WHERE sandbox_id = ? AND state IN ('queued', 'active')",
+                    (now, sandbox.sandbox_id),
+                )
+                c.execute(
+                    "INSERT INTO demo_lease (lease_id, sandbox_id, generation, source_address, source_prefix, state,"
+                    " deadline, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        lease_id,
+                        sandbox.sandbox_id,
+                        g,
+                        source[0],
+                        source[1],
+                        "active" if child else "queued",
+                        _plus(now, self.lease_s),
+                        now,
+                    ),
+                )
+        if not still:
+            # A closure won the race: the new worker must not outlive admission on g.
+            if child is not None:
+                with contextlib.suppress(NoLiveWorker):
+                    await self.supervisor.kill(sandbox.sandbox_id, g, kind="demo", why="generation closing")
+            raise AdmissionRefused("closing")
         lease = self.lease(sandbox.sandbox_id)
         assert lease is not None
         return lease, child
+
+    async def on_worker_exit(self, child: Child, exit_: WorkerExit) -> None:
+        """Supervisor callback: count a demo worker's operational failure; give a freed demo slot to a queue."""
+        if child.kind != "demo":
+            return
+        if exit_.signal is None and exit_.code not in (0, None):
+            self._record_failure(child.sandbox_id, f"demo worker exit {exit_.code}")
+        await self.promote_queued()
+
+    async def promote_queued(self, *, now: str | None = None) -> int:
+        now = now or utc_now()
+        started = 0
+        with db.read(self.conn):
+            queued = self.conn.execute(
+                "SELECT l.lease_id, l.sandbox_id, l.generation FROM demo_lease l JOIN sandbox s"
+                " ON s.sandbox_id = l.sandbox_id WHERE l.state = 'queued' AND s.status = 'open'"
+                " AND s.active_generation = l.generation ORDER BY l.created_at, l.rowid"
+            ).fetchall()
+        for lease_id, sandbox_id, g in queued:
+            try:
+                await self.supervisor.spawn(sandbox_id, g, "demo", self.ledger_path(sandbox_id, g))
+            except SlotsFull:
+                break
+            with self._write() as c:
+                c.execute(
+                    "UPDATE demo_lease SET state = 'active', deadline = ? WHERE lease_id = ? AND state = 'queued'",
+                    (_plus(now, self.lease_s), lease_id),
+                )
+            started += 1
+        return started
 
     def _active_lease(self, sandbox: Sandbox, now: str) -> Lease:
         lease = self.lease(sandbox.sandbox_id)
@@ -516,25 +657,35 @@ class Coordinator:
     async def kill(self, sandbox: Sandbox, *, now: str | None = None) -> WorkerExit:
         """The visitor's kill: SIGKILL this sandbox's demo worker. Refused without a live owned worker (N1, N4)."""
         now = now or utc_now()
-        self.check_admission(sandbox, now)
-        lease = self._active_lease(sandbox, now)
+        current = self.check_admission(sandbox, now)
+        lease = self._active_lease(current, now)
         return await self.supervisor.kill(
-            sandbox.sandbox_id, lease.generation, kind="demo", why="killed by the visitor"
+            current.sandbox_id, lease.generation, kind="demo", why="killed by the visitor"
         )
 
     async def restart(self, sandbox: Sandbox, *, now: str | None = None) -> Child:
         """Start a fresh demo worker under the same lease. The lease's deadline does not move."""
         now = now or utc_now()
-        self.check_admission(sandbox, now)
-        lease = self._active_lease(sandbox, now)
-        if self.supervisor.live(sandbox.sandbox_id, lease.generation, "demo") is not None:
+        current = self.check_admission(sandbox, now)
+        lease = self._active_lease(current, now)
+        if self.supervisor.live(current.sandbox_id, lease.generation, "demo") is not None:
             raise LeaseRefused("worker_already_running")
         return await self.supervisor.spawn(
-            sandbox.sandbox_id, lease.generation, "demo", self.ledger_path(sandbox.sandbox_id, lease.generation)
+            current.sandbox_id, lease.generation, "demo", self.ledger_path(current.sandbox_id, lease.generation)
         )
 
     def wake(self, sandbox: Sandbox) -> None:
-        self.supervisor.wake(sandbox.sandbox_id, sandbox.active_generation)
+        """After an approval: wake the demo worker; with no active lease, settle in a recovery slot instead.
+
+        During a crash demo whose worker the visitor killed, the approval is deliberately held until the restart.
+        """
+        current = self.fresh(sandbox)
+        g = current.active_generation
+        lease = self.lease(current.sandbox_id)
+        if lease is not None and lease.state == "active" and lease.generation == g:
+            self.supervisor.wake(current.sandbox_id, g)
+        elif current.status == "open":
+            self._start_recovery(current.sandbox_id, g)
 
     def _end_lease(self, sandbox_id: str, state: str) -> None:
         with self._write() as c:
@@ -543,14 +694,14 @@ class Coordinator:
                 (state, utc_now(), sandbox_id),
             )
 
-    # ---- tick: expiry, leases and retention --------------------------------------------------------------------------
+    # ---- tick: expiry, leases and breaker retries ------------------------------------------------------------------
 
     async def tick(self, *, now: str | None = None) -> dict[str, int]:
         """The timer's tick (D8): expire sandboxes and leases past their deadlines, retry open breakers once."""
         now = now or utc_now()
         done = {"expired_sandboxes": 0, "expired_leases": 0, "breaker_retries": 0}
         for s in self.sandboxes():
-            if s.status in ("open", "closing") and s.visitor_deadline <= now:
+            if s.status == "open" and s.visitor_deadline <= now:
                 await self.request_closure(s.sandbox_id, "expiry", now=now)
                 done["expired_sandboxes"] += 1
             lease = self.lease(s.sandbox_id)
@@ -560,6 +711,8 @@ class Coordinator:
                         await self.supervisor.kill(s.sandbox_id, lease.generation, kind="demo", why="lease expired")
                 self._end_lease(s.sandbox_id, "expired")
                 done["expired_leases"] += 1
+                if s.status == "open":
+                    self._start_recovery(s.sandbox_id, lease.generation)  # its held approvals still settle
             if s.status == "breaker_open":
                 await self.retry_breaker(s.sandbox_id)
                 done["breaker_retries"] += 1
@@ -568,7 +721,11 @@ class Coordinator:
     # ---- restart reconciliation ----------------------------------------------------------------------------------
 
     async def reconcile(self) -> list[str]:
-        """Before admitting work after a start: finish or resume every interrupted step; never pick fresh state."""
+        """Before admitting work after a start: finish or resume every interrupted step; never pick fresh state.
+
+        Each sandbox is checked against its own files. An inconsistency quarantines that sandbox only (no
+        admission, an alarm, its files untouched); the others carry on.
+        """
         problems: list[str] = []
         with self._write() as c:
             # Workers from the previous coordinator were killed with it (KillMode=control-group); their leases end.
@@ -576,39 +733,67 @@ class Coordinator:
                 "UPDATE demo_lease SET state = 'ended', ended_at = ? WHERE state IN ('queued', 'active')", (utc_now(),)
             )
         for s in self.sandboxes():
-            g = s.active_generation
-            if g > 1:
-                prev = self.generation(s.sandbox_id, g - 1)
-                if prev is None or prev.file_state not in ("drained", "purged"):
-                    problems.append(f"{s.sandbox_id}: pointer at {g} but generation {g - 1} is not drained")
-                    self._quarantine(s.sandbox_id, problems[-1])
-                    continue
-            row = self.generation(s.sandbox_id, g)
-            if row is None:
-                continue  # advanced pointer, file not yet created: created lazily on the next admitted request
-            path = self.ledger_path(s.sandbox_id, g)
-            if row.file_state == "creating":
-                await self._materialize(s.sandbox_id, g, utc_now())
+            if s.status == "quarantined":
                 continue
-            if row.file_state in ("ready", "closed") and not path.exists():
-                problems.append(f"{s.sandbox_id}: generation {g} is {row.file_state} but its file is missing")
-                self._quarantine(s.sandbox_id, problems[-1])
-                continue
-            if row.closure_id is not None:
-                self._start_closure(s.sandbox_id, g)
-            elif row.file_state == "ready" and await asyncio.to_thread(self._approved, path) > 0:
-                # Accepted work stays executable: settle it in a recovery slot.
-                self.closures[s.sandbox_id] = asyncio.get_running_loop().create_task(
-                    self._recover_open(s.sandbox_id, g, path)
-                )
+            try:
+                problem = await self._reconcile_one(s)
+            except db.StorageError as exc:
+                problem = f"{s.sandbox_id}: storage error during reconciliation: {type(exc).__name__}: {exc}"
+            if problem is not None:
+                problems.append(problem)
+                self._quarantine(s.sandbox_id, problem)
         return problems
 
-    async def _recover_open(self, sandbox_id: str, g: int, path: Path) -> None:
-        await self._drain(sandbox_id, g, path)
+    async def _reconcile_one(self, s: Sandbox) -> str | None:
+        g = s.active_generation
+        if g > 1:
+            prev = self.generation(s.sandbox_id, g - 1)
+            if prev is None or prev.file_state not in ("drained", "purged"):
+                return f"{s.sandbox_id}: pointer at {g} but generation {g - 1} is not drained"
+            prev_path = self.ledger_path(s.sandbox_id, g - 1)
+            if prev.file_state == "drained":
+                if not prev_path.exists():
+                    return f"{s.sandbox_id}: drained generation {g - 1} has no file before its retention ends"
+                meta, approved = await asyncio.to_thread(self._ledger_state, prev_path)
+                if not meta.admission_closed or approved:
+                    return f"{s.sandbox_id}: generation {g - 1} is recorded drained but its file disagrees"
+        row = self.generation(s.sandbox_id, g)
+        if row is None:
+            return None  # advanced pointer, file not yet created: created lazily on the next admitted request
+        path = self.ledger_path(s.sandbox_id, g)
+        if row.file_state == "creating":
+            await self._materialize(s.sandbox_id, g, utc_now())
+            row = self.generation(s.sandbox_id, g)
+            assert row is not None
+        if row.file_state in ("ready", "closed", "drained") and not path.exists():
+            return f"{s.sandbox_id}: generation {g} is {row.file_state} but its file is missing"
+        if row.file_state == "purged":
+            return f"{s.sandbox_id}: the active generation {g} is recorded purged"
+        meta, approved = await asyncio.to_thread(self._ledger_state, path)
+        if (meta.sandbox_id, meta.generation) != (s.sandbox_id, g):
+            return f"{s.sandbox_id}: generation {g}'s file belongs to another sandbox or generation"
+        if row.file_state in ("closed", "drained") and not meta.admission_closed:
+            return f"{s.sandbox_id}: generation {g} is recorded {row.file_state} but its file is still open"
+        if row.file_state == "drained" and approved:
+            return f"{s.sandbox_id}: generation {g} is recorded drained but has Approved actions"
+        if row.file_state == "ready" and meta.admission_closed and row.closure_id is None:
+            return f"{s.sandbox_id}: generation {g}'s file is closed with no recorded closure intent"
+        if row.closure_id is not None:
+            if meta.closure_id not in (None, row.closure_id):
+                return f"{s.sandbox_id}: generation {g}'s file names another closure"
+            self._start_closure(s.sandbox_id, g)
+        elif row.file_state == "ready" and approved > 0:
+            self._start_recovery(s.sandbox_id, g)  # accepted work stays executable: settle it now
+        return None
+
+    def _ledger_state(self, path: Path) -> tuple[Any, int]:
+        with Ledger.open(path, busy_timeout_ms=self.busy_timeout_ms) as led:
+            return led.meta(), led.approved_count()
 
     def _quarantine(self, sandbox_id: str, detail: str) -> None:
+        """Close one sandbox's admission for good after an inconsistency. Only a person clears it."""
         with self._write() as c:
-            c.execute("UPDATE sandbox SET status = 'breaker_open' WHERE sandbox_id = ?", (sandbox_id,))
+            c.execute("UPDATE sandbox SET status = 'quarantined' WHERE sandbox_id = ?", (sandbox_id,))
             c.execute(
                 "UPDATE breaker SET opened_at = COALESCE(opened_at, ?), last_error = ? WHERE sandbox_id = ?",
                 (utc_now(), detail, sandbox_id),
@@ -616,8 +801,9 @@ class Coordinator:
         self.alarm("reconcile_inconsistent", sandbox_id, detail)
 
     async def stop(self) -> None:
-        for task in self.closures.values():
+        tasks = [*self.closures.values(), *self.recoveries.values()]
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self.closures.values(), return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self.supervisor.shutdown()
         self.close()
