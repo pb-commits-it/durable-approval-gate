@@ -94,7 +94,7 @@ def problems_with(r: Any) -> list[str]:
             if not _optional_str(env["runtime"].get(key)):
                 out.append(f"environment.runtime.{key} is not a string")
         url = env["ci"].get("url")
-        if url is not None and not (isinstance(url, str) and CI_RUN.match(url)):
+        if url is not None and not (isinstance(url, str) and CI_RUN.fullmatch(url)):
             out.append("environment.ci.url is not a GitHub Actions run")
     if out:
         return out  # the checks below need the types above
@@ -131,7 +131,7 @@ def load(directory: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     for path in sorted(directory.glob("*.json")) if directory.exists() else []:
         try:
             r = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             bad.append({"file": path.name, "problem": f"unreadable: {exc}"})
             continue
         found = problems_with(r)

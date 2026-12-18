@@ -93,6 +93,7 @@ def test_receipts_not_from_ci_never_count(tmp_path: Path) -> None:
         receipt("K1", environment={"runtime": {}, "kernel": ["6.8"], "filesystem": "ext4", "ci": {"url": None}}),
         receipt("K1", environment={"runtime": {}, "filesystem": "ext4", "ci": {"url": "javascript:alert(1)"}}),
         receipt("K1", environment={"runtime": {}, "filesystem": "ext4", "ci": {"url": "/actions/runs/1"}}),
+        receipt("K1", environment={"runtime": {}, "filesystem": "ext4", "ci": {"url": CI_URL + "\n"}}),
         receipt("K1", "fail", error=None, invariant_violations=[]),
     ],
 )
@@ -102,6 +103,16 @@ def test_an_invalid_receipt_fails_the_build(tmp_path: Path, bad: Any) -> None:
     assert proof.main([str(d), str(out)]) == 1
     s = json.loads(out.read_text())
     assert s["receipts"]["invalid"] == 1 and s["totals"]["runs"] == 1
+
+
+def test_a_receipt_that_is_not_utf8_is_reported_by_name(tmp_path: Path) -> None:
+    d = write(tmp_path, [receipt("K1")])
+    (d / "latin1.json").write_bytes(b'{"case": "K1", "title": "caf\xe9"}')
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    s = json.loads(out.read_text())
+    assert s["receipts"]["invalid"] == 1 and s["totals"]["runs"] == 1
+    assert s["invalid"][0]["file"] == "latin1.json" and s["invalid"][0]["problem"].startswith("unreadable: ")
 
 
 def test_every_matrix_case_is_on_the_proof_page() -> None:
