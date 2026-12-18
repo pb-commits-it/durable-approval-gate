@@ -54,7 +54,9 @@ class InProcessSupervisor:
         self.slots.acquire(kind)
         pid = next(_pids)
         with Ledger.open(ledger_path) as led:
-            run_id = led.record_worker_start(instance_id=f"f-{pid}", pid=pid, start_ticks=pid, now=utc_now())
+            run_id = led.record_worker_start(
+                instance_id=f"{'w' if kind == 'demo' else 'd'}-{pid}", pid=pid, start_ticks=pid, now=utc_now()
+            )
         child = FakeChild(
             sandbox_id,
             generation,

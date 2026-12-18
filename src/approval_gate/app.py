@@ -498,7 +498,8 @@ def create_app(
                 with db.read(led.conn):
                     row = led.conn.execute(
                         "SELECT pid, start_ticks, worker_instance_id, exit_signal, exit_code, exited_at FROM worker_run"
-                        " WHERE exited_at IS NOT NULL ORDER BY worker_run_id DESC LIMIT 1"
+                        " WHERE exited_at IS NOT NULL AND worker_instance_id LIKE 'w-%'"
+                        " ORDER BY worker_run_id DESC LIMIT 1"
                     ).fetchone()
                 return None if row is None else dict(row)
 
