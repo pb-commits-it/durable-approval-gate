@@ -11,6 +11,7 @@ def tree(tmp_path: Path) -> tuple[Path, Path, Path]:
     base = root / "system.slice/field.slice/field-durable-approval-gate.service"
     base.mkdir(parents=True)
     (base / "cgroup.subtree_control").write_text("")
+    (base / "cgroup.controllers").write_text("cpu io memory pids\n")
     (base / "cgroup.procs").write_text("")
     proc_self = tmp_path / "self-cgroup"
     proc_self.write_text("0::/system.slice/field.slice/field-durable-approval-gate.service\n")
@@ -55,3 +56,23 @@ def test_without_delegation_it_reports_itself_unavailable(tmp_path: Path) -> Non
     v1 = tmp_path / "v1"
     v1.write_text("12:memory:/x\n")
     assert "v2" in (Containment.detect(root, v1).reason or "")
+
+
+def test_a_controller_that_isnt_delegated_makes_it_unavailable(tmp_path: Path) -> None:
+    root, proc_self, _ = tree(tmp_path)
+    base = root / "system.slice/field.slice/field-durable-approval-gate.service"
+    (base / "cgroup.controllers").write_text("cpu io memory\n")
+    c = Containment.detect(root, proc_self)
+    assert not c.available and "pids" in (c.reason or "")
+    (base / "cgroup.controllers").unlink()
+    assert not Containment.detect(root, proc_self).available
+
+
+def test_a_setup_that_fails_leaves_it_unavailable_instead_of_stopping(tmp_path: Path) -> None:
+    root, proc_self, _ = tree(tmp_path)
+    c = Containment.detect(root, proc_self)
+    assert c.available
+    (c.base / "coordinator").write_text("not a directory")  # type: ignore[operator]
+    c.setup()
+    assert not c.available and (c.reason or "").startswith("setup failed")
+    assert str(tmp_path) not in (c.reason or "")  # health never shows a host path

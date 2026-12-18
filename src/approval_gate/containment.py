@@ -49,16 +49,30 @@ class Containment:
         control = base / "cgroup.subtree_control"
         if not (control.exists() and os.access(control, os.W_OK) and os.access(base, os.W_OK)):
             return cls(None, "the service's cgroup is not delegated (Delegate=yes)")
+        try:
+            controllers = set((base / "cgroup.controllers").read_text().split())
+        except OSError:
+            return cls(None, "the service's cgroup lists no controllers")
+        missing = sorted({"memory", "pids"} - controllers)
+        if missing:
+            return cls(None, f"not delegated to the service: the {' and '.join(missing)} controller")
         return cls(base)
 
     def setup(self) -> None:
-        """Move this process into the coordinator leaf and enable the subtree's controllers."""
+        """Move this process into the coordinator leaf and enable the subtree's controllers.
+
+        If that fails, containment becomes unavailable (and health says so) instead of stopping the service:
+        it is a preference, not a signalling path. The reason names no host path.
+        """
         if self.base is None:
             return
-        leaf = self.base / "coordinator"
-        leaf.mkdir(exist_ok=True)
-        (leaf / "cgroup.procs").write_text(str(os.getpid()))
-        (self.base / "cgroup.subtree_control").write_text("+memory +pids")
+        try:
+            leaf = self.base / "coordinator"
+            leaf.mkdir(exist_ok=True)
+            (leaf / "cgroup.procs").write_text(str(os.getpid()))
+            (self.base / "cgroup.subtree_control").write_text("+memory +pids")
+        except OSError as exc:
+            self.base, self.reason = None, f"setup failed: {exc.strerror or type(exc).__name__}"
 
     def place(self, pid: int, instance: str) -> None:
         """Put a freshly spawned worker in its own leaf, with its limits and OOM preference."""

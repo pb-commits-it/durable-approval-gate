@@ -1,6 +1,6 @@
 """Wiring for field-kit's session/v1 authority inside the coordinator (D1, D7; platform ADR 006).
 
-The registry is ``<state>/session/v1/registry.db``, apart from the ledger's ``ledger/v1/`` namespace (N-01).
+The registry is ``<state>/session/v1/registry.db``, apart from the ledger's ``ledger/v1/`` namespace.
 """
 
 from __future__ import annotations

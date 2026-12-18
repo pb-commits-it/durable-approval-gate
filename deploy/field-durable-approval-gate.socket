@@ -9,6 +9,9 @@ SocketGroup=www-data
 SocketMode=0660
 DirectoryMode=0750
 Service=field-durable-approval-gate.service
+# The socket's directory must exist with its owner and group (www-data must traverse it) before systemd creates
+# the socket, even on the first start before a reboot has run tmpfiles.
+ExecStartPre=/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/field-durable-approval-gate.conf
 
 [Install]
 WantedBy=sockets.target
