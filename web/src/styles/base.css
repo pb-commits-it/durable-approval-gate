@@ -1,0 +1,179 @@
+:root {
+  /* Every colour and face comes from @field-kit/design's tokens (vendor/field-kit-design/css/tokens.css); these short
+     names are the ones the console's styles use. */
+  /* field: the hub, an instrument maker's mark */
+  --f-ink: var(--fk-hub-ink);
+  --f-ink-2: var(--fk-hub-ink-2);
+  --f-paper: var(--fk-hub-paper);
+  --f-paper-2: var(--fk-hub-paper-2);
+  --f-graphite: var(--fk-hub-graphite);
+  --f-rule: var(--fk-hub-rule);
+  --f-signal: var(--fk-hub-signal);
+  --f-signal-text: var(--fk-hub-signal-text);
+  --f-on-ink: var(--fk-hub-on-ink);
+  --f-on-ink-dim: var(--fk-hub-on-ink-dim);
+
+  /* client A: Cotter & Key Industrial Supply */
+  --ck-ink: var(--fk-a-ink);
+  --ck-paper: var(--fk-a-paper);
+  --ck-paper-2: var(--fk-a-paper-2);
+  --ck-steel: var(--fk-a-steel);
+  --ck-rule: var(--fk-a-rule);
+  --ck-green: var(--fk-a-green);
+  --ck-green-2: var(--fk-a-green-2);
+  --ck-green-ink: var(--fk-a-green-ink);
+  --ck-hold: var(--fk-a-hold);
+  --ck-hold-2: var(--fk-a-hold-2);
+  --ck-hold-ink: var(--fk-a-hold-ink);
+  --ck-stop: var(--fk-a-stop);
+  --ck-stop-ink: var(--fk-a-stop-ink);
+  --ck-greenbar: var(--fk-a-greenbar);
+  --ck-ok: var(--fk-a-ok);
+
+  --font-hub: var(--fk-font-hub);
+  --font-mono: var(--fk-font-mono);
+  --font-a-display: var(--fk-font-a-display);
+  --font-a-text: var(--fk-font-a-text);
+
+  --focus: var(--fk-focus-on-light);
+  --chrome-h: var(--fk-layout-chrome-height);
+  --bar-h: 60px;
+}
+
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* keeps a focused control clear of the sticky client bar */
+  scroll-padding-top: calc(var(--bar-h) + 16px);
+}
+
+body {
+  margin: 0;
+  background: var(--ck-paper);
+  color: var(--ck-ink);
+  font-family: var(--font-a-text);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body.hub {
+  background: var(--f-paper);
+  color: var(--f-ink);
+  font-family: var(--font-hub);
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ol,
+ul,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+ol,
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.on-dark :focus-visible,
+.on-dark:focus-visible {
+  --focus: #f2c12e;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A character of a changing readout that hasn't settled yet: one figure wide, so the value keeps its width. */
+.scr-slot {
+  display: inline-block;
+  width: 1ch;
+  text-align: center;
+}
+
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  background: var(--f-ink);
+  color: var(--f-on-ink);
+  padding: 10px 14px;
+  font: 600 14px/1 var(--font-hub);
+  text-decoration: none;
+}
+
+.skip:focus {
+  top: 8px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-feature-settings: 'tnum' 1, 'zero' 0;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

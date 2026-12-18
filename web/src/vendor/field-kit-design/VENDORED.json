@@ -1,0 +1,91 @@
+{
+  "source": "field-kit",
+  "package": "@field-kit/design",
+  "commit": "267b732f4dc82de7fb6e8013281abad5f9c4103b",
+  "files": {
+    "packages/design/css/tokens.css": {
+      "to": "web/src/vendor/field-kit-design/css/tokens.css",
+      "sha256": "67508431063f7220b96685b5afbbf6ec84a2d0baf7901d99b77401c5b214b927"
+    },
+    "packages/design/css/fonts.css": {
+      "to": "web/src/vendor/field-kit-design/css/fonts.css",
+      "sha256": "2605fcd6eaf2933e4210098e8f83846ac02ed1e9ec71ca366cba77098f8d8cdd"
+    },
+    "packages/design/css/base.css": {
+      "to": "web/src/vendor/field-kit-design/css/base.css",
+      "sha256": "6dcac46163437af30562ce8308149c0b3502244b72d93987539551be071c04d6"
+    },
+    "packages/design/css/plate.css": {
+      "to": "web/src/vendor/field-kit-design/css/plate.css",
+      "sha256": "475a76766d72a835e00b8c140bb5c85416a57148e161bf7f1e123893a34b5904"
+    },
+    "packages/design/css/hub-bar.css": {
+      "to": "web/src/vendor/field-kit-design/css/hub-bar.css",
+      "sha256": "47e9b407b1e7377c0017f4abf3824ee26ddd3d47c5eb1334ce3b3cee873d3398"
+    },
+    "packages/design/fonts/SOURCES.json": {
+      "to": "web/src/vendor/field-kit-design/fonts/SOURCES.json",
+      "sha256": "6393bd80460b3d9b6300174056cbe883a28092d52656f6161666690f2a27ce23"
+    },
+    "packages/design/fonts/instrument-sans-var.woff2": {
+      "to": "web/src/vendor/field-kit-design/fonts/instrument-sans-var.woff2",
+      "sha256": "0a9f38d35bcc3e9474dea404a348036bad363587da68de3f9420481a988a2cdf"
+    },
+    "packages/design/fonts/martian-mono-var.woff2": {
+      "to": "web/src/vendor/field-kit-design/fonts/martian-mono-var.woff2",
+      "sha256": "386c3d64a79ebaf92ac171cb060a3f1845fbe5c411c55a1b606ff0851b515c0f"
+    },
+    "packages/design/fonts/big-shoulders-display-var.woff2": {
+      "to": "web/src/vendor/field-kit-design/fonts/big-shoulders-display-var.woff2",
+      "sha256": "945c1fede695469897c16591571bc0b9f7e9a782ead2ea40ce718138eea6181e"
+    },
+    "packages/design/fonts/barlow-400.woff2": {
+      "to": "web/src/vendor/field-kit-design/fonts/barlow-400.woff2",
+      "sha256": "2775224081e1aff06b38684adad3a2c11ae8909ef343dba80979f3276595d778"
+    },
+    "packages/design/fonts/barlow-600.woff2": {
+      "to": "web/src/vendor/field-kit-design/fonts/barlow-600.woff2",
+      "sha256": "960c451c0d8a7b67e844e3d7814c54eaaf6b9de660fc3f7faebbb5b4112ee2aa"
+    },
+    "packages/design/fonts/licenses/instrument-sans-OFL.txt": {
+      "to": "web/src/vendor/field-kit-design/fonts/licenses/instrument-sans-OFL.txt",
+      "sha256": "3b289d434c03fcb46ec75bc9a5abceada1e99a6131ec7cec6c53439a10dbb12a"
+    },
+    "packages/design/fonts/licenses/martian-mono-OFL.txt": {
+      "to": "web/src/vendor/field-kit-design/fonts/licenses/martian-mono-OFL.txt",
+      "sha256": "8fcb875f09178699a745ce44e4f3a2132a4364e4637816a519cdc3625ba9fc3d"
+    },
+    "packages/design/fonts/licenses/big-shoulders-display-OFL.txt": {
+      "to": "web/src/vendor/field-kit-design/fonts/licenses/big-shoulders-display-OFL.txt",
+      "sha256": "036b4cfa9fad2b7ee51c26e9a653f333ab8a539847eb2762013e3fb33fe03b72"
+    },
+    "packages/design/fonts/licenses/barlow-OFL.txt": {
+      "to": "web/src/vendor/field-kit-design/fonts/licenses/barlow-OFL.txt",
+      "sha256": "dc222edc0ddeb1f8e1709e284ee49c983e65628f9832c2562283f68e06ddab4c"
+    },
+    "packages/design/src/html.ts": {
+      "to": "web/src/vendor/field-kit-design/src/html.ts",
+      "sha256": "f321d4354bf2cdab929a846d21261d5ad633af499b405590044ec0d04699764b"
+    },
+    "packages/design/src/tokens.ts": {
+      "to": "web/src/vendor/field-kit-design/src/tokens.ts",
+      "sha256": "00d5f86b1d921babc7a07944e06a85c188c6d0058c751ceb775fe3f170766be3"
+    },
+    "packages/design/src/wordmarks.ts": {
+      "to": "web/src/vendor/field-kit-design/src/wordmarks.ts",
+      "sha256": "939f08293f1c6a59f0d50c61e724c9db7abe85cbb7f71e0561a7c75a2009bae8"
+    },
+    "packages/design/src/marks.ts": {
+      "to": "web/src/vendor/field-kit-design/src/marks.ts",
+      "sha256": "3327731a94e6d9e6a5278dace2ff3dc62d7617dcb03c98e489b98e77a52c0cbb"
+    },
+    "packages/design/src/plate.ts": {
+      "to": "web/src/vendor/field-kit-design/src/plate.ts",
+      "sha256": "27893c432aaafea4798b0f3cf67072b47ef1c1ecd0a8c47ce8240832743f9b1a"
+    },
+    "packages/design/src/hub-bar.ts": {
+      "to": "web/src/vendor/field-kit-design/src/hub-bar.ts",
+      "sha256": "9dff61fa25e40479a23e42678417470a17f022be525a19dc9545f1f6c2e59536"
+    }
+  }
+}

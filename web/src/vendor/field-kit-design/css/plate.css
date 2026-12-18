@@ -1,0 +1,70 @@
+/* The maker's plate: "Demo · fictional client", designed into the hub chrome: every page carries it.
+   It styles the kit's <field-demo-label kind="…"> element, which sets its own text and role="note", and the plain-markup
+   fallback for pages with no script: <p class="fk-plate" role="note">Demo · fictional client</p>. The two screws are
+   pseudo-elements, so the element's text stays exactly the label text. */
+field-demo-label,
+.fk-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  margin: 0;
+  padding: 0 7px;
+  background: linear-gradient(180deg, var(--fk-plate-face-top) 0%, var(--fk-plate-face-bottom) 100%);
+  border: 1px solid var(--fk-plate-edge);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+  color: var(--fk-plate-text);
+  font: var(--fk-weight-medium) var(--fk-size-plate) / 1 var(--fk-font-mono);
+  letter-spacing: var(--fk-tracking-caps);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* A screw head with its slot; the left slot leans back, the right one forward, as screws are never driven alike. */
+field-demo-label::before,
+field-demo-label::after,
+.fk-plate::before,
+.fk-plate::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--fk-slot-angle, -35deg), transparent 43%, var(--fk-plate-slot) 43% 57%, transparent 57%),
+    radial-gradient(circle at 35% 35%, var(--fk-plate-screw-hi), var(--fk-plate-screw-lo) 70%);
+  box-shadow: 0 0 0 1px var(--fk-plate-ring);
+}
+field-demo-label::after,
+.fk-plate::after {
+  --fk-slot-angle: 20deg;
+}
+
+@media (max-width: 899px) {
+  field-demo-label,
+  .fk-plate {
+    gap: 6px;
+    height: 22px;
+    padding: 0 5px;
+    font-size: var(--fk-size-plate-phone);
+    letter-spacing: 0.04em;
+  }
+  field-demo-label::before,
+  field-demo-label::after,
+  .fk-plate::before,
+  .fk-plate::after {
+    width: 7px;
+    height: 7px;
+  }
+}
+
+/* The narrowest phones: the plate, the mark and one link still fit on one line. */
+@media (max-width: 359px) {
+  field-demo-label,
+  .fk-plate {
+    letter-spacing: 0.02em;
+  }
+}
