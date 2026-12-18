@@ -6,6 +6,8 @@ Workers here are the in-process test double; real processes and pidfds are cover
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -550,4 +552,88 @@ async def test_stopping_during_a_drain_leaves_the_workers_exit_for_the_superviso
     sup.release.set()
     exit_ = await sup.wait_exit(drain)
     assert exit_.code == 0
+    await c.stop()
+
+
+async def test_two_drains_of_one_generation_never_spawn_past_an_open_breaker(tmp_path: Path) -> None:
+    """Architecture section 4: after N consecutive failures the sandbox yields its retry slot.
+
+    Forces the interleaving seen in review: a second drain loop of the same generation (a closure next to a
+    recovery) passes its breaker check, then waits in its read of the Approved count while the first loop records
+    the failure that opens the breaker. It must not spawn another worker after that.
+    """
+    sup = InProcessSupervisor()
+    c = make(tmp_path, sup, drain_backoff_ms=1)
+    s, _ = await c.create_sandbox("h")
+    await c.wait_closure(s.sandbox_id)
+    waiting_and_approved(c, s.sandbox_id, 1)
+    sup.failing.add(s.sandbox_id)
+    path = c.ledger_path(s.sandbox_id, 1)
+
+    second = contextvars.ContextVar("second", default=False)
+    breaker_opened = threading.Event()
+    real_approved, real_record_failure = c._approved, c._record_failure
+
+    def approved(p: Path) -> int:
+        if second.get():  # the second loop reads its count only once the first has opened the breaker
+            assert breaker_opened.wait(10), "the first drain never opened the breaker"
+        return real_approved(p)
+
+    def record_failure(sandbox_id: str, error: str) -> int:
+        n = real_record_failure(sandbox_id, error)
+        if n >= c.breaker_failures:
+            breaker_opened.set()
+        return n
+
+    spawned_while_open: list[str] = []
+    real_spawn = sup.spawn
+
+    async def spawn(sandbox_id: str, g: int, kind: Any, ledger_path: Path) -> Any:
+        if c._breaker_open(sandbox_id):
+            spawned_while_open.append(kind)
+        return await real_spawn(sandbox_id, g, kind, ledger_path)
+
+    c._approved = approved  # type: ignore[method-assign,assignment]
+    c._record_failure = record_failure  # type: ignore[method-assign]
+    sup.spawn = spawn  # type: ignore[method-assign,assignment]
+
+    async def second_drain() -> bool:
+        second.set(True)
+        return await c._drain(s.sandbox_id, 1, path)
+
+    results = await asyncio.gather(c._drain(s.sandbox_id, 1, path), second_drain())
+    assert list(results) == [False, False]
+    assert spawned_while_open == []
+    assert c.breaker(s.sandbox_id)["failures"] == c.breaker_failures
+    assert len([x for x in sup.spawned if x.kind == "drain"]) == 1 + c.breaker_failures  # the seed's, then three
+    await c.stop()
+
+
+async def test_a_recovery_and_a_closure_together_stop_at_the_breaker(tmp_path: Path) -> None:
+    """The public paths behind the race above: an approval outside a lease starts a recovery drain, and a reset
+    started straight after it drains the same generation. No drain worker starts once the breaker is open, and the
+    count stops at N. (The closure's own successful step in between may reset the count: failures are consecutive.)"""
+    sup = InProcessSupervisor()
+    c = make(tmp_path, sup, drain_backoff_ms=1)
+    s, _ = await c.create_sandbox("h")
+    await c.wait_closure(s.sandbox_id)
+    spawned_while_open: list[str] = []
+    real_spawn = sup.spawn
+
+    async def spawn(sandbox_id: str, g: int, kind: Any, ledger_path: Path) -> Any:
+        if c._breaker_open(sandbox_id):
+            spawned_while_open.append(kind)
+        return await real_spawn(sandbox_id, g, kind, ledger_path)
+
+    sup.spawn = spawn  # type: ignore[method-assign,assignment]
+    sup.failing.add(s.sandbox_id)
+    waiting_and_approved(c, s.sandbox_id, 1)
+    c.wake(s)  # no lease: settle in a recovery slot
+    assert s.sandbox_id in c.recoveries and not c.recoveries[s.sandbox_id].done()
+    await c.request_closure(s.sandbox_id, "reset")
+    await c.wait_closure(s.sandbox_id)
+    assert c.sandbox(s.sandbox_id).status == "breaker_open"  # type: ignore[union-attr]
+    assert c.breaker(s.sandbox_id)["failures"] == c.breaker_failures
+    assert spawned_while_open == []
+    assert c._drains == {}  # the per-generation drain turn is released
     await c.stop()
