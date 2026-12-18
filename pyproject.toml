@@ -35,6 +35,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
   "linux_only: needs Linux kernel features (pidfd); skipped on other systems, and reported as skipped",
+  "killtest(case, title, expected): one kill-test matrix case; writes an approval-gate.killtest.v1 receipt",
 ]
 
 [tool.ruff]
