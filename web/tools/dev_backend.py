@@ -38,10 +38,11 @@ from tests.fakes import InProcessSupervisor  # noqa: E402
 
 BANNER_TEXT = "Development stand-in: no real processes"
 BANNER = (
-    '<p class="dev-standin" role="note" style="margin:0;padding:8px 16px;background:#5f4700;color:#fff;'
+    '<aside class="dev-standin" aria-label="Development stand-in"'
+    ' style="margin:0;padding:8px 16px;background:#5f4700;color:#fff;'
     'font:600 14px/1.3 system-ui,sans-serif;text-align:center;letter-spacing:.02em">'
     f"{BANNER_TEXT}. Workers here are in-process stand-ins (tests/fakes.py);"
-    " kill and restart are not process control.</p>"
+    " kill and restart are not process control.</aside>"
 )
 
 
