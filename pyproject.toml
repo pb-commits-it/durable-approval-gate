@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "durable-approval-gate"
+version = "0.1.0"
+description = "A person approves an agent's proposed credit; a killed worker loses nothing and posts nothing twice. Demo with a fictional client and synthetic data."
+requires-python = "==3.12.*"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff==0.17.8", "mypy==2.5.0", "pytest==9.2.0", "PyYAML==6.0.5", "types-PyYAML==6.0.12.20261217"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/approval_gate"]
+
+[tool.uv]
+required-version = "==0.9.26"
+python-preference = "only-managed"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -ra"
+markers = [
+  "linux_only: needs Linux kernel features (pidfd); skipped on other systems, and reported as skipped",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["python/fieldkit", "scripts/guardrails.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src/approval_gate", "tests"]
