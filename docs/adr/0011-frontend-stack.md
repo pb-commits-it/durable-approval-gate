@@ -1,6 +1,6 @@
 # D11 · Frontend: TypeScript, Preact and Vite, one scene model drawn twice
 
-Status: accepted with the project architecture (G-ARCH). A change to this decision needs the project owner's approval.
+Status: accepted with the project architecture. Changing this decision means changing the architecture.
 
 ## Decision
 
