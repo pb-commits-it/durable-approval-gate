@@ -156,10 +156,9 @@ class Checkpoint:
 
 
 class SettleHooks(Protocol):
-    """Test-only seam for the kill tests' pause points.
-
-    ``apply.before_begin`` (an approved action is waiting, no transaction yet), ``apply.before_commit`` and
-    ``apply.after_commit``. The production worker passes no hooks; pause implementations live only in the test tree.
+    """Test-only seam for the kill tests' pause points: before the settlement transaction begins (an approved
+    action is waiting), just before its commit, and just after it. The production worker passes no hooks; the
+    pause implementations live only in the test tree, and the release check refuses a wheel that carries them.
     """
 
     def before_begin(self) -> None: ...
