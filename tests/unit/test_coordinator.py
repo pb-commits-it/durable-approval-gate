@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from approval_gate.coordinator import AdmissionRefused, Coordinator, LeaseRefused, _plus
+from approval_gate.coordinator import AdmissionRefused, Coordinator, LeaseRefused, ProofRequired, _plus
 from approval_gate.ledger import Ledger, utc_now
 from approval_gate.supervisor import NoLiveWorker
 from tests.fakes import InProcessSupervisor
@@ -559,6 +559,36 @@ async def test_an_expired_lease_without_a_worker_gives_its_slot_to_the_queue(tmp
     await c.tick(now=later)  # a's lease expires with no worker to exit; the tick hands its slot on
     assert c.lease(b.sandbox_id).state == "active"  # type: ignore[union-attr]
     assert sup.live(b.sandbox_id, 1, "demo") is not None
+    await c.stop()
+
+
+@pytest.mark.parametrize("outcome", ["queued", "proof_required"])
+async def test_a_new_lease_request_that_ends_an_expired_lease_settles_its_held_approvals(
+    tmp_path: Path, outcome: str
+) -> None:
+    # The request reaches an expired lease before the tick does and ends it, but starts no worker of its own:
+    # the approvals held during that lease's crash demo settle in a recovery slot, as the tick would settle them.
+    sup = InProcessSupervisor(demo_slots=1)
+    c = make(tmp_path, sup, lease_s=1)
+    a, _ = await c.create_sandbox("a")
+    b, _ = await c.create_sandbox("b")
+    await asyncio.gather(c.wait_closure(a.sandbox_id), c.wait_closure(b.sandbox_id))
+    await c.start_demo(a)
+    await c.kill(a)
+    _, held = waiting_and_approved(c, a.sandbox_id, 1)
+    later = (datetime.now(UTC) + timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    if outcome == "queued":
+        assert (await c.start_demo(b))[0].state == "queued"  # b waits for a's slot
+        lease, worker = await c.start_demo(a, now=later)  # a's next lease queues behind b
+        assert lease.state == "queued" and worker is None
+    else:
+        with pytest.raises(ProofRequired):
+            await c.start_demo(a, proof_watermark=0, prove=lambda: False, now=later)
+    assert sup.live(a.sandbox_id, 1, "demo") is None
+    await c.wait_closure(a.sandbox_id)
+    with c.open_ledger(a.sandbox_id, 1) as led:
+        assert led.action(held).state == "Applied"  # type: ignore[union-attr]
+        assert led.invariants(acknowledged=[held]) == []
     await c.stop()
 
 
