@@ -47,7 +47,7 @@ The design, being built slice by slice; the depth is in [`docs/adr/`](docs/adr/R
 scripts/walkthrough.sh   # loopback only; see docs/walkthrough.md
 ```
 
-On Linux this runs the real pidfd supervisor. On macOS the service runs, but worker kill and restart refuse, because there's no pidfd and no fallback.
+On Linux this runs the real pidfd supervisor. On macOS the service runs, but no worker can start, because there's no pidfd and no fallback: kill and restart refuse, and approved actions stay `Approved`.
 
 ## Repository guardrails
 
