@@ -11,7 +11,7 @@ That is the whole demo. Cotter & Key, a fictional parts distributor, has a suppo
 In development, built in reviewed slices. Nothing is deployed and nothing is live on the internet.
 
 - **Built so far:** the toolchain and runtime check, CI, the decision records, the SQLite ledger (schema, triggers, the approve and settle transactions), the pidfd worker supervisor and worker, closure and drain scheduling, the Linux kill-test matrix, API v1 with field-kit's visitor-session authority, the console (`web/`, [ADR 0018](docs/adr/0018-console-on-the-real-api.md)), whose first view is the static seed and which, after Start the demo, shows only what the API and the event stream report, and the deploy drafts (`deploy/`, drafts only; deploying is a separate, approved step).
-- **Kill-test results are to be measured.** The matrix (`tests/killtest/`) needs Linux pidfds, so it runs in GitHub Actions, on every pull request and every push to `main`. The proof counts only the receipts of push runs on `main` (ADR 0016) and shows "to be measured" until those receipts are in `proof/receipts/`.
+- **Kill tests: 21 of 21 cases passed in one push run on `main`** ([CI run 50402207362](https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362), commit `1dfad84`, GitHub-hosted Ubuntu 22.04, ext4). The matrix (`tests/killtest/`) needs Linux pidfds, so it runs in GitHub Actions on every pull request and every push to `main`. The proof is computed from the committed receipts of push runs on `main` only (`proof/receipts/`, ADR 0016); see Results.
 - **The agent's proposals are example proposals,** fixed and written for this demo. No model runs anywhere in it. Real recordings come later as recorded-run bundles, and the labels change because the data changes.
 
 ## What's real and what's an example
@@ -64,7 +64,10 @@ The decision records are in [`docs/adr/`](docs/adr/README.md): D1–D11 from the
 
 ## Results
 
-**To be measured.** The proof page and `proof/` recompute every kill-test number from the CI receipts of push runs on `main`, keep failed runs, and show "to be measured" while none exist. Measured operating limits (memory, budgets, lease and retention times) are also still to be measured. Until then the configuration uses conservative values, each labelled as such (`GET api/v1/config`, ADR 0014).
+**Kill tests: 21 of 21 cases passed in one push run on `main`.** That's [CI run 50402207362](https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362) at commit `1dfad84`, on a GitHub-hosted Ubuntu 22.04 runner with ext4 (kernel 6.8.0-1077-azure, SQLite 3.55.0, Python 3.12.16). The run's 21 receipts are committed byte for byte in `proof/receipts/`, and `tools.proof` computes every number from them: 21 receipts counted, none left out, none invalid; 28 acknowledged approvals, 0 invariant violations. Recompute it with `uv run --locked python -m tools.proof proof/receipts out.json`. It's one run on one kind of runner, not a failure rate. Failed runs stay in the count, and pull-request, local or older runs are listed but never counted.
+
+- **Operating limits are to be measured** (memory, budgets, lease and retention times). Until then the configuration uses conservative values, each labelled as such (`GET api/v1/config`, ADR 0014).
+- **Lighthouse scores for the console are to be measured.**
 
 ## What didn't work, and what changed
 

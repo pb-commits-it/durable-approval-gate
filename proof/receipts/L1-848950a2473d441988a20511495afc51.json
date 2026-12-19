@@ -1,0 +1,364 @@
+{
+  "acknowledged": [],
+  "case": "L1",
+  "environment": {
+    "ci": {
+      "attempt": "1",
+      "event": "push",
+      "job": "killtest",
+      "ref": "refs/heads/main",
+      "url": "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362",
+      "workflow": "ci"
+    },
+    "commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "filesystem": "ext4",
+    "head_commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "kernel": "6.8.0-1077-azure",
+    "machine": "x86_64",
+    "runtime": {
+      "implementation": "CPython",
+      "pidfd_available": true,
+      "pidfd_open": true,
+      "pidfd_send_signal": true,
+      "platform": "linux",
+      "python": "3.12.16",
+      "sqlite_compile_options": [
+        "ATOMIC_INTRINSICS=1",
+        "COMPILER=clang-23.1.3",
+        "DEFAULT_AUTOVACUUM",
+        "DEFAULT_CACHE_SIZE=-2000",
+        "DEFAULT_FILE_FORMAT=4",
+        "DEFAULT_JOURNAL_SIZE_LIMIT=-1",
+        "DEFAULT_MMAP_SIZE=0",
+        "DEFAULT_PAGE_SIZE=4096",
+        "DEFAULT_PCACHE_INITSZ=20",
+        "DEFAULT_RECURSIVE_TRIGGERS",
+        "DEFAULT_SECTOR_SIZE=4096",
+        "DEFAULT_SYNCHRONOUS=2",
+        "DEFAULT_WAL_AUTOCHECKPOINT=1000",
+        "DEFAULT_WAL_SYNCHRONOUS=2",
+        "DEFAULT_WORKER_THREADS=0",
+        "DIRECT_OVERFLOW_READ",
+        "ENABLE_DBSTAT_VTAB",
+        "ENABLE_FTS3",
+        "ENABLE_FTS3_PARENTHESIS",
+        "ENABLE_FTS4",
+        "ENABLE_FTS5",
+        "ENABLE_GEOPOLY",
+        "ENABLE_MATH_FUNCTIONS",
+        "ENABLE_PERCENTILE",
+        "ENABLE_RTREE",
+        "MALLOC_SOFT_LIMIT=1024",
+        "MAX_ATTACHED=10",
+        "MAX_COLUMN=2000",
+        "MAX_COMPOUND_SELECT=500",
+        "MAX_DEFAULT_PAGE_SIZE=8192",
+        "MAX_EXPR_DEPTH=1000",
+        "MAX_FUNCTION_ARG=1000",
+        "MAX_LENGTH=1000000000",
+        "MAX_LIKE_PATTERN_LENGTH=50000",
+        "MAX_MMAP_SIZE=0x1000000000",
+        "MAX_PAGE_COUNT=0xfffffffe",
+        "MAX_PAGE_SIZE=65536",
+        "MAX_SCHEMA=10000000",
+        "MAX_SQL_LENGTH=1000000000",
+        "MAX_TRIGGER_DEPTH=1000",
+        "MAX_VARIABLE_NUMBER=32766",
+        "MAX_VDBE_OP=250000000",
+        "MAX_WORKER_THREADS=8",
+        "MUTEX_PTHREADS",
+        "SYSTEM_MALLOC",
+        "TEMP_STORE=1",
+        "THREADSAFE=1"
+      ],
+      "sqlite_version": "3.55.0",
+      "waitid_p_pidfd": true
+    }
+  },
+  "error": null,
+  "expected": "settled",
+  "finished_at": "2026-12-18T22:31:38.268Z",
+  "invariant_violations": [],
+  "observations": [
+    {
+      "at": "2026-12-18T22:31:38.169Z",
+      "code": null,
+      "instance": "w-916c662f",
+      "pid": 2168,
+      "signal": 9,
+      "start_ticks": 22450,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.173Z",
+      "instance": "w-a63501d9",
+      "paused_at": null,
+      "pid": 2169,
+      "start_ticks": 22452,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.175Z",
+      "code": null,
+      "instance": "w-a63501d9",
+      "pid": 2169,
+      "signal": 9,
+      "start_ticks": 22452,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.179Z",
+      "instance": "w-4930c844",
+      "paused_at": null,
+      "pid": 2170,
+      "start_ticks": 22452,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.181Z",
+      "code": null,
+      "instance": "w-4930c844",
+      "pid": 2170,
+      "signal": 9,
+      "start_ticks": 22452,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.184Z",
+      "instance": "w-4704bf43",
+      "paused_at": null,
+      "pid": 2171,
+      "start_ticks": 22453,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.187Z",
+      "code": null,
+      "instance": "w-4704bf43",
+      "pid": 2171,
+      "signal": 9,
+      "start_ticks": 22453,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.190Z",
+      "instance": "w-396f930f",
+      "paused_at": null,
+      "pid": 2172,
+      "start_ticks": 22453,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.192Z",
+      "code": null,
+      "instance": "w-396f930f",
+      "pid": 2172,
+      "signal": 9,
+      "start_ticks": 22453,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.196Z",
+      "instance": "w-85d520ff",
+      "paused_at": null,
+      "pid": 2173,
+      "start_ticks": 22454,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.198Z",
+      "code": null,
+      "instance": "w-85d520ff",
+      "pid": 2173,
+      "signal": 9,
+      "start_ticks": 22454,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.202Z",
+      "instance": "w-6f652fff",
+      "paused_at": null,
+      "pid": 2174,
+      "start_ticks": 22455,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.204Z",
+      "code": null,
+      "instance": "w-6f652fff",
+      "pid": 2174,
+      "signal": 9,
+      "start_ticks": 22455,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.208Z",
+      "instance": "w-d355c9ee",
+      "paused_at": null,
+      "pid": 2175,
+      "start_ticks": 22455,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.210Z",
+      "code": null,
+      "instance": "w-d355c9ee",
+      "pid": 2175,
+      "signal": 9,
+      "start_ticks": 22455,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.214Z",
+      "instance": "w-0db7a1af",
+      "paused_at": null,
+      "pid": 2176,
+      "start_ticks": 22456,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.216Z",
+      "code": null,
+      "instance": "w-0db7a1af",
+      "pid": 2176,
+      "signal": 9,
+      "start_ticks": 22456,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.220Z",
+      "instance": "w-b4efd4f3",
+      "paused_at": null,
+      "pid": 2177,
+      "start_ticks": 22456,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.222Z",
+      "code": null,
+      "instance": "w-b4efd4f3",
+      "pid": 2177,
+      "signal": 9,
+      "start_ticks": 22456,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.225Z",
+      "instance": "w-44914035",
+      "paused_at": null,
+      "pid": 2178,
+      "start_ticks": 22457,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.228Z",
+      "code": null,
+      "instance": "w-44914035",
+      "pid": 2178,
+      "signal": 9,
+      "start_ticks": 22457,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.232Z",
+      "instance": "w-cea94ee5",
+      "paused_at": null,
+      "pid": 2179,
+      "start_ticks": 22458,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.234Z",
+      "code": null,
+      "instance": "w-cea94ee5",
+      "pid": 2179,
+      "signal": 9,
+      "start_ticks": 22458,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.238Z",
+      "instance": "w-2a68ab2c",
+      "paused_at": null,
+      "pid": 2180,
+      "start_ticks": 22458,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.240Z",
+      "code": null,
+      "instance": "w-2a68ab2c",
+      "pid": 2180,
+      "signal": 9,
+      "start_ticks": 22458,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.244Z",
+      "instance": "w-a9829f56",
+      "paused_at": null,
+      "pid": 2181,
+      "start_ticks": 22459,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.246Z",
+      "code": null,
+      "instance": "w-a9829f56",
+      "pid": 2181,
+      "signal": 9,
+      "start_ticks": 22459,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.250Z",
+      "instance": "w-3840e484",
+      "paused_at": null,
+      "pid": 2182,
+      "start_ticks": 22459,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.252Z",
+      "code": null,
+      "instance": "w-3840e484",
+      "pid": 2182,
+      "signal": 9,
+      "start_ticks": 22459,
+      "what": "worker_killed"
+    },
+    {
+      "at": "2026-12-18T22:31:38.256Z",
+      "instance": "w-f70e6421",
+      "paused_at": null,
+      "pid": 2183,
+      "start_ticks": 22460,
+      "what": "worker_started"
+    },
+    {
+      "at": "2026-12-18T22:31:38.258Z",
+      "code": null,
+      "instance": "w-f70e6421",
+      "pid": 2183,
+      "signal": 9,
+      "start_ticks": 22460,
+      "what": "worker_killed"
+    },
+    {
+      "after": 20,
+      "at": "2026-12-18T22:31:38.263Z",
+      "baseline": 20,
+      "slots": {
+        "demo": 0,
+        "drain": 0
+      },
+      "what": "descriptors",
+      "zombies": []
+    }
+  ],
+  "outcome": "pass",
+  "run_id": "848950a2473d441988a20511495afc51",
+  "schema": "approval-gate.killtest.v1",
+  "started_at": "2026-12-18T22:31:38.084Z",
+  "title": "Children and descriptors across kills and restarts"
+}

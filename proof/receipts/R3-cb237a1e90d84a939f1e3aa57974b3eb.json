@@ -1,0 +1,170 @@
+{
+  "acknowledged": [
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035",
+    "A-1035"
+  ],
+  "case": "R3",
+  "environment": {
+    "ci": {
+      "attempt": "1",
+      "event": "push",
+      "job": "killtest",
+      "ref": "refs/heads/main",
+      "url": "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362",
+      "workflow": "ci"
+    },
+    "commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "filesystem": "ext4",
+    "head_commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "kernel": "6.8.0-1077-azure",
+    "machine": "x86_64",
+    "runtime": {
+      "implementation": "CPython",
+      "pidfd_available": true,
+      "pidfd_open": true,
+      "pidfd_send_signal": true,
+      "platform": "linux",
+      "python": "3.12.16",
+      "sqlite_compile_options": [
+        "ATOMIC_INTRINSICS=1",
+        "COMPILER=clang-23.1.3",
+        "DEFAULT_AUTOVACUUM",
+        "DEFAULT_CACHE_SIZE=-2000",
+        "DEFAULT_FILE_FORMAT=4",
+        "DEFAULT_JOURNAL_SIZE_LIMIT=-1",
+        "DEFAULT_MMAP_SIZE=0",
+        "DEFAULT_PAGE_SIZE=4096",
+        "DEFAULT_PCACHE_INITSZ=20",
+        "DEFAULT_RECURSIVE_TRIGGERS",
+        "DEFAULT_SECTOR_SIZE=4096",
+        "DEFAULT_SYNCHRONOUS=2",
+        "DEFAULT_WAL_AUTOCHECKPOINT=1000",
+        "DEFAULT_WAL_SYNCHRONOUS=2",
+        "DEFAULT_WORKER_THREADS=0",
+        "DIRECT_OVERFLOW_READ",
+        "ENABLE_DBSTAT_VTAB",
+        "ENABLE_FTS3",
+        "ENABLE_FTS3_PARENTHESIS",
+        "ENABLE_FTS4",
+        "ENABLE_FTS5",
+        "ENABLE_GEOPOLY",
+        "ENABLE_MATH_FUNCTIONS",
+        "ENABLE_PERCENTILE",
+        "ENABLE_RTREE",
+        "MALLOC_SOFT_LIMIT=1024",
+        "MAX_ATTACHED=10",
+        "MAX_COLUMN=2000",
+        "MAX_COMPOUND_SELECT=500",
+        "MAX_DEFAULT_PAGE_SIZE=8192",
+        "MAX_EXPR_DEPTH=1000",
+        "MAX_FUNCTION_ARG=1000",
+        "MAX_LENGTH=1000000000",
+        "MAX_LIKE_PATTERN_LENGTH=50000",
+        "MAX_MMAP_SIZE=0x1000000000",
+        "MAX_PAGE_COUNT=0xfffffffe",
+        "MAX_PAGE_SIZE=65536",
+        "MAX_SCHEMA=10000000",
+        "MAX_SQL_LENGTH=1000000000",
+        "MAX_TRIGGER_DEPTH=1000",
+        "MAX_VARIABLE_NUMBER=32766",
+        "MAX_VDBE_OP=250000000",
+        "MAX_WORKER_THREADS=8",
+        "MUTEX_PTHREADS",
+        "SYSTEM_MALLOC",
+        "TEMP_STORE=1",
+        "THREADSAFE=1"
+      ],
+      "sqlite_version": "3.55.0",
+      "waitid_p_pidfd": true
+    }
+  },
+  "error": null,
+  "expected": "settled",
+  "finished_at": "2026-12-18T22:31:36.819Z",
+  "invariant_violations": [],
+  "observations": [
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:35.592Z",
+      "sandbox": "sbx-25121c9c",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:35.727Z",
+      "sandbox": "sbx-bd9ce1a3",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:35.865Z",
+      "sandbox": "sbx-53b93722",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:35.997Z",
+      "sandbox": "sbx-47569850",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.130Z",
+      "sandbox": "sbx-98ab354a",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.260Z",
+      "sandbox": "sbx-94e43ff5",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.390Z",
+      "sandbox": "sbx-4340a81f",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.520Z",
+      "sandbox": "sbx-5e9ba785",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.650Z",
+      "sandbox": "sbx-a7d0d777",
+      "what": "race"
+    },
+    {
+      "action_id": "A-1035",
+      "approve": "approved",
+      "at": "2026-12-18T22:31:36.816Z",
+      "sandbox": "sbx-dab2cecc",
+      "what": "race"
+    }
+  ],
+  "outcome": "pass",
+  "run_id": "cb237a1e90d84a939f1e3aa57974b3eb",
+  "schema": "approval-gate.killtest.v1",
+  "started_at": "2026-12-18T22:31:35.453Z",
+  "title": "Approve against reset on the old generation"
+}

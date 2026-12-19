@@ -1,5 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { ciLink, PLANNED, readProof, type ProofCase, type ProofFile } from '../src/lib/proof';
+import { ciLink, describeProof, NO_RESULTS, PLANNED, readProof, type ProofCase, type ProofFile } from '../src/lib/proof';
+
+/** The summary tools.proof computes from proof/receipts (a Python test keeps the two identical). */
+const committed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/approval-gate.proof.v1.json'), 'utf8')) as ProofFile;
+const screen = fs.readFileSync(path.join(import.meta.dirname, '../src/screens/Proof.tsx'), 'utf8');
 
 /** A made-up proof file for these tests only: no receipt behind it. */
 function file(over: (c: ProofCase, i: number) => Partial<ProofCase> = () => ({}), status: ProofFile['status'] = 'from CI receipts'): ProofFile {
@@ -76,5 +82,56 @@ describe('the proof file', () => {
   test('the matrix has 21 cases: K1–K5, R1–R7, N1–N4, L1–L5', () => {
     expect(PLANNED.map((c) => c.case).join(' ')).toBe('K1 K2 K3 K4 K5 R1 R2 R3 R4 R5 R6 R7 N1 N2 N3 N4 L1 L2 L3 L4 L5');
     expect(PLANNED.find((c) => c.case === 'N1')?.title).toBe('Kill with no running process');
+  });
+});
+
+describe('the proof screen', () => {
+  test('with no counted results says where results come from, not that nothing has run', () => {
+    for (const v of [readProof(null, 404), readProof({ schema: 'approval-gate.proof.v0' })]) {
+      const w = describeProof(v);
+      expect(w.status).toBe('No counted results yet');
+      expect(w.receipts).toBeNull();
+      expect(w.source).toBeNull();
+      expect(`${w.lead} ${w.status}`).not.toMatch(/haven't run|not run|measured|verified/i);
+    }
+    expect(NO_RESULTS).toBe('No counted results yet: results come from the receipts of push runs on main.');
+    expect(screen).not.toMatch(/haven't run yet|'Not run'|from elsewhere|Planned receipt fields/);
+  });
+
+  test("shows the committed receipts' summary as the file holds it", () => {
+    const v = readProof(committed);
+    expect(v.problems).toEqual([]);
+    expect(v.status).toBe('from CI receipts');
+    const w = describeProof(v);
+    const t = committed.totals;
+    const runs = [...new Set(committed.cases.flatMap((c) => c.ci_runs))];
+    expect(w.status).toBe(`${t.passed} of ${t.runs} case runs passed, ${t.failed} failed, from ${runs.length} CI run${runs.length === 1 ? '' : 's'}`);
+    expect(w.source).toEqual({
+      countedFrom: 'push runs on main',
+      commits: [...new Set(committed.cases.flatMap((c) => c.commits ?? []))].sort(),
+      ciRuns: runs.sort(),
+    });
+    expect(w.source!.commits.length).toBeGreaterThan(0);
+    expect(w.receipts).toBe(
+      `Receipts: ${committed.receipts.ci} counted (push runs on main), ${committed.receipts.not_ci} not counted (pull-request, local or older runs), ${committed.receipts.invalid} invalid (not counted).`,
+    );
+    expect(`${w.lead} ${w.status} ${w.receipts}`).not.toMatch(/measured|verified/i);
+  });
+
+  test('counts a made-up file the same way, failures included', () => {
+    const f = file((c) =>
+      c.case === 'K3'
+        ? { runs: 3, passed: 2, failed: 1, status: 'failing', failures: [{ run_id: '9', finished_at: 'x', ci_url: null, error: 'boom', invariant_violations: 1 }] }
+        : {},
+    );
+    f.counted_from = 'push runs on main';
+    const w = describeProof(readProof(f));
+    expect(w.status).toBe('42 of 43 case runs passed, 1 failed, from 1 CI run');
+    expect(w.receipts).toBe('Receipts: 43 counted (push runs on main), 0 not counted (pull-request, local or older runs), 0 invalid (not counted).');
+  });
+
+  test('a commit that is not a full SHA makes the file unusable', () => {
+    const f = file((c) => (c.case === 'K1' ? { commits: ['1dfad84'] } : {}));
+    expect(readProof(f).status).toBe('to be measured');
   });
 });

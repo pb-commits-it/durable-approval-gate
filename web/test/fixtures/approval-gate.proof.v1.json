@@ -1,0 +1,387 @@
+{
+  "cases": [
+    {
+      "case": "K1",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:34.360Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Kill during Waiting"
+    },
+    {
+      "case": "K2",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:34.553Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Kill after the approval commit, before settlement begins"
+    },
+    {
+      "case": "K3",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:34.741Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Kill at apply.before_commit"
+    },
+    {
+      "case": "K4",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:34.906Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Kill at apply.after_commit, before the response"
+    },
+    {
+      "case": "K5",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:35.153Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Full coordinator restart on the same database and generation"
+    },
+    {
+      "case": "R1",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:35.316Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Two workers apply the same approvals"
+    },
+    {
+      "case": "R2",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:35.451Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Double-click approve"
+    },
+    {
+      "case": "R3",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:36.819Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Approve against reset on the old generation"
+    },
+    {
+      "case": "R4",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "refused",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.036Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Duplicate return reservation"
+    },
+    {
+      "case": "R5",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "refused",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.181Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Credit over refundable capacity, refused at approval"
+    },
+    {
+      "case": "R6",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.266Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "A pre-existing conflict settles as DomainConflict"
+    },
+    {
+      "case": "R7",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.416Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Worker killed, visitor gone past expiry, closed and drained"
+    },
+    {
+      "case": "N1",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "incomplete",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.520Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Kill with no running process"
+    },
+    {
+      "case": "N2",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "incomplete",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.921Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Exit not observed"
+    },
+    {
+      "case": "N3",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "refused",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:37.996Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "pidfd unavailable: refused, no PID fallback"
+    },
+    {
+      "case": "N4",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "incomplete",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:38.082Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Lease expired mid-demo"
+    },
+    {
+      "case": "L1",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:38.268Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Children and descriptors across kills and restarts"
+    },
+    {
+      "case": "L2",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:38.351Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Workers inherit no SQLite descriptors"
+    },
+    {
+      "case": "L3",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:38.579Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Recovery slots stay available while demo slots are full"
+    },
+    {
+      "case": "L4",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:39.100Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "One wedged sandbox while another completes"
+    },
+    {
+      "case": "L5",
+      "ci_runs": [
+        "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362"
+      ],
+      "commits": [
+        "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d"
+      ],
+      "expected": "settled",
+      "failed": 0,
+      "failures": [],
+      "last_run_at": "2026-12-18T22:31:41.296Z",
+      "passed": 1,
+      "runs": 1,
+      "status": "passing in CI",
+      "title": "Long reader, then a completed post-drain TRUNCATE"
+    }
+  ],
+  "counted_from": "push runs on main",
+  "environments": [
+    {
+      "filesystem": "ext4",
+      "kernel": "6.8.0-1077-azure",
+      "python": "3.12.16",
+      "runs": 21,
+      "sqlite": "3.55.0"
+    }
+  ],
+  "invalid": [],
+  "not_ci": [],
+  "receipts": {
+    "ci": 21,
+    "invalid": 0,
+    "not_ci": 0
+  },
+  "schema": "approval-gate.proof.v1",
+  "status": "from CI receipts",
+  "totals": {
+    "acknowledged_approvals": 28,
+    "failed": 0,
+    "invariant_violations": 0,
+    "passed": 21,
+    "runs": 21
+  }
+}

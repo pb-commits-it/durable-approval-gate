@@ -199,7 +199,7 @@ def test_a_push_run_without_a_full_commit_sha_is_not_counted(tmp_path: Path) -> 
 
 @pytest.mark.parametrize(
     "head",
-    ["9f7d5d8", "A" * 40, "g" * 40, "1" * 41, 7, None, ["1" * 40]],
+    ["9f7d5d8", "A" * 40, "g" * 40, "1" * 41, "1" * 40 + "\n", 7, None, ["1" * 40]],
 )
 def test_a_malformed_head_commit_fails_the_build(tmp_path: Path, head: Any) -> None:
     pr = with_env(receipt("K1", run_id="pr"), ci={"url": CI_URL, "event": "pull_request", "ref": "refs/pull/3/merge"})
@@ -208,6 +208,31 @@ def test_a_malformed_head_commit_fails_the_build(tmp_path: Path, head: Any) -> N
     assert proof.main([str(d), str(out)]) == 1
     s = json.loads(out.read_text())
     assert s["invalid"][0]["problem"] == "environment.head_commit is not a 40-hex commit SHA"
+
+
+def test_a_commit_with_a_trailing_newline_is_not_a_full_commit_sha(tmp_path: Path) -> None:
+    # `$` also matches before a final newline, so the SHA check must match the whole string.
+    s = proof.summarize(
+        *proof.load(write(tmp_path, [with_env(receipt("K1"), commit=MAIN_SHA + "\n", head_commit=...)]))
+    )
+    assert s["totals"]["runs"] == 0 and s["not_ci"][0]["reason"] == "a push run on main without a full commit SHA"
+
+
+def test_a_ci_url_with_a_trailing_newline_fails_the_build(tmp_path: Path) -> None:
+    d = write(tmp_path, [with_env(receipt("K1"), ci={**PUSH_ON_MAIN, "url": CI_URL + "\n"})])
+    out = tmp_path / "summary.json"
+    assert proof.main([str(d), str(out)]) == 1
+    assert json.loads(out.read_text())["invalid"][0]["problem"] == "environment.ci.url is not a GitHub Actions run"
+
+
+def test_the_committed_receipts_all_count(tmp_path: Path) -> None:
+    """Every receipt in proof/receipts is valid and comes from a push run on main, so all of them count."""
+    committed = sorted((ROOT / "proof" / "receipts").glob("*.json"))
+    out = tmp_path / "summary.json"
+    assert proof.main([str(ROOT / "proof" / "receipts"), str(out)]) == 0
+    s = json.loads(out.read_text())
+    assert s["receipts"] == {"ci": len(committed), "not_ci": 0, "invalid": 0}
+    assert committed and s["status"] == "from CI receipts" and s["totals"]["runs"] == len(committed)
 
 
 def test_a_push_run_whose_head_commit_differs_from_its_commit_fails_the_build(tmp_path: Path) -> None:
@@ -232,3 +257,14 @@ def test_a_pull_request_run_may_record_a_head_that_differs_from_its_merge_previe
 def test_wrongly_typed_commit_or_event_fails_the_build(tmp_path: Path, field: dict[str, Any]) -> None:
     d = write(tmp_path, [with_env(receipt("K1"), **field)])
     assert proof.main([str(d), str(tmp_path / "s.json")]) == 1
+
+
+def test_the_consoles_proof_fixture_is_the_summary_of_the_committed_receipts(tmp_path: Path) -> None:
+    """web/test/fixtures/approval-gate.proof.v1.json is exactly what tools.proof computes from proof/receipts.
+
+    Regenerate it with: python -m tools.proof proof/receipts web/test/fixtures/approval-gate.proof.v1.json
+    """
+    out = tmp_path / "summary.json"
+    assert proof.main([str(ROOT / "proof" / "receipts"), str(out)]) == 0
+    fixture = ROOT / "web" / "test" / "fixtures" / "approval-gate.proof.v1.json"
+    assert fixture.read_text(encoding="utf-8") == out.read_text(encoding="utf-8")
