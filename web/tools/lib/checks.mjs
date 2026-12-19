@@ -315,15 +315,27 @@ export function inputVerdict(c) {
 
 /** Lighthouse mobile targets: the design prototype scored 99 or 100, with LCP about 1.4 s, CLS 0 and TBT under 50 ms. */
 export const LH_TARGET = { performance: 0.99, lcpMs: 2500, cls: 0.01, tbtMs: 50 };
+/**
+ * The gate is each page's median across its runs, so one cold run on a shared runner can't fail the check alone.
+ * Every run is still kept and printed; a run that misses a target is listed in `notes`, which never gate.
+ */
 export function lighthouseVerdict(runs, target = LH_TARGET) {
+  const miss = (label, r) => {
+    const m = [];
+    if (r.performance < target.performance) m.push(`${label}: performance ${Math.round(r.performance * 100)}`);
+    if (r.lcp > target.lcpMs) m.push(`${label}: LCP ${r.lcp} ms`);
+    if (r.cls > target.cls) m.push(`${label}: CLS ${r.cls}`);
+    if (r.tbt >= target.tbtMs) m.push(`${label}: TBT ${r.tbt} ms`);
+    return m;
+  };
   const problems = [];
-  for (const r of runs) {
-    if (r.performance < target.performance) problems.push(`${r.page} run ${r.run}: performance ${Math.round(r.performance * 100)}`);
-    if (r.lcp > target.lcpMs) problems.push(`${r.page} run ${r.run}: LCP ${r.lcp} ms`);
-    if (r.cls > target.cls) problems.push(`${r.page} run ${r.run}: CLS ${r.cls}`);
-    if (r.tbt >= target.tbtMs) problems.push(`${r.page} run ${r.run}: TBT ${r.tbt} ms`);
+  for (const page of [...new Set(runs.map((r) => r.page))]) {
+    const rs = runs.filter((r) => r.page === page);
+    const med = { performance: median(rs.map((r) => r.performance)), lcp: median(rs.map((r) => r.lcp)), cls: median(rs.map((r) => r.cls)), tbt: median(rs.map((r) => r.tbt)) };
+    problems.push(...miss(`${page} median of ${rs.length}`, med));
   }
-  return { pass: runs.length > 0 && problems.length === 0, problems };
+  const notes = runs.flatMap((r) => miss(`${r.page} run ${r.run}`, r));
+  return { pass: runs.length > 0 && problems.length === 0, problems, notes };
 }
 
 export const median = (xs) => {

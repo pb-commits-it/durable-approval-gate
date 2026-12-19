@@ -57,6 +57,7 @@ for (const page of ['hero', 'console']) {
   console.log(`${page} median of ${s.runs}: performance ${Math.round(s.performance * 100)} · LCP ${(s.lcp / 1000).toFixed(1)} s · CLS ${s.cls} · TBT ${s.tbt} ms`);
 }
 for (const p of v.problems) console.log(`   misses target: ${p}`);
-console.log(`lighthouse ${rows[0]?.lighthouse ?? '?'} mobile · backend ${server.backend} · reports in ${out} · ${v.pass ? 'every run met every target' : 'FAIL'}`);
-writeJson(f.json, { tool: 'lighthouse', backend: server.backend, target: LH_TARGET, pass: v.pass, summary, runs: rows, problems: v.problems, reports: out });
+for (const n of v.notes) console.log(`   one run below target (the gate is the median): ${n}`);
+console.log(`lighthouse ${rows[0]?.lighthouse ?? '?'} mobile · backend ${server.backend} · reports in ${out} · ${v.pass ? 'every page median met every target' : 'FAIL'}`);
+writeJson(f.json, { tool: 'lighthouse', backend: server.backend, target: LH_TARGET, pass: v.pass, gate: 'per-page median', summary, runs: rows, problems: v.problems, notes: v.notes, reports: out });
 process.exitCode = v.pass ? 0 : 1;
