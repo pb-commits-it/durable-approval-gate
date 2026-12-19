@@ -40,6 +40,8 @@ Each starts the server it checks (`--backend=real` for `python -m approval_gate.
 | `tools/reduced.mjs` | with reduced motion: no WebGL, nothing moving; without it, WebGL only after an interaction |
 | `tools/lighthouse.mjs` | Lighthouse mobile on the hero and the console; run it alone |
 
+Lighthouse also runs in hosted CI, as the `lighthouse` job in `.github/workflows/ci.yml`: on `ubuntu-22.04`, after `npm run build`, `tools/lighthouse.mjs --backend=real --runs=5` with `CHROME_PATH=/usr/bin/google-chrome`, keeping every JSON and HTML report and the summary as the `console-lighthouse` artifact even when it fails. The job is advisory: it is not one of the branch rules' required checks, so a miss shows on the pull request without blocking the merge. Scores quoted anywhere come only from that artifact, never typed in by hand; until a run exists, the targets stay "to be measured".
+
 ## Licences
 
 The code is MIT. The vendored fonts in `src/vendor/field-kit-design/fonts/` keep their own licence, the SIL Open Font License 1.1; their licence texts are kept beside them in `fonts/licenses/`, and `fonts/SOURCES.json` records where each face came from.
