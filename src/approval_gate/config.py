@@ -168,6 +168,19 @@ DISK_HIGH_WATER = Tunable(
     "the state disk filling up; below this, new sandboxes are refused globally (503)",
 )
 
+WORKER_MEMORY_MAX = Tunable(
+    "worker_memory_max",
+    128,
+    "MiB per worker cgroup leaf",
+    "one worker's memory growth reaching the coordinator or sibling services",
+)
+WORKER_TASKS_MAX = Tunable("worker_tasks_max", 16, "tasks per worker", "a worker forking without bound")
+WORKER_OOM_SCORE_ADJ = Tunable(
+    "worker_oom_score_adj",
+    500,
+    "oom_score_adj",
+    "an OOM kill landing on the coordinator instead of a worker",
+)
 LEASES_PER_ADDRESS = Tunable(
     "leases_per_address",
     1,
@@ -238,6 +251,9 @@ ALL: tuple[Tunable, ...] = (
     POW_WATERMARK,
     POW_BITS,
     DISK_HIGH_WATER,
+    WORKER_MEMORY_MAX,
+    WORKER_TASKS_MAX,
+    WORKER_OOM_SCORE_ADJ,
     LEASES_PER_ADDRESS,
     LEASES_PER_PREFIX,
     LEASE_QUEUE_MAX,

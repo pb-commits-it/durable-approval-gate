@@ -124,3 +124,21 @@ def test_a_stop_does_not_wait_on_an_open_event_stream(tmp_path: Path) -> None:
             proc.kill()
             proc.wait()
         log.close()
+
+
+def test_the_tick_interval_option() -> None:
+    base = ["--state-dir", "/x", "--origin", "http://x", "--uds", "/x.sock"]
+    assert serve.parse(base).tick_interval == 60
+    assert serve.parse([*base, "--tick-interval", "300"]).tick_interval == 300
+
+
+@pytest.mark.parametrize("flags", [["--tick-interval", "0"], ["--tick-interval", "-60"], ["--self-tick", "-1"]])
+def test_a_tick_interval_that_would_start_stale_is_refused(
+    flags: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["--state-dir", "/x", "--origin", "http://x", "--uds", "/x.sock"]
+    with pytest.raises(SystemExit) as stopped:
+        serve.parse([*base, *flags])
+    assert stopped.value.code == 2 and flags[0] in capsys.readouterr().err
+    ok = serve.parse([*base, "--tick-interval", "1", "--self-tick", "0"])  # the smallest accepted: 0 means off
+    assert (ok.tick_interval, ok.self_tick) == (1, 0)

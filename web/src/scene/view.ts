@@ -65,19 +65,10 @@ export function deriveView(s: SimState, o: ViewOpts): ViewModel {
     const slot: V3 = [X.stage0 - j * X.spacing, BELT_Y, 0];
     j++;
     let p = slot;
-    let tag: TokenV['tag'] = 'held';
     if (!r && a.decidedAt != null && now - a.decidedAt < 1000 && now - a.decidedAt >= 0) {
       p = lerp3([X.queue0, BELT_Y, 0], slot, ease((now - a.decidedAt - 150) / 850));
     }
-    if (s.rollback && s.rollback.action === a.id) {
-      const since = now - s.rollback.at;
-      if (!r && since < 750) {
-        const fx = flightX(s.rollback.progress * (TIMING.travel + TIMING.press));
-        p = lerp3([fx, BELT_Y, 0], slot, easeOut((since - 120) / 630));
-      }
-      if (since < 4000) tag = 'rollback';
-    }
-    tokens.push(tok(a, p, 'enamel', tag));
+    tokens.push(tok(a, p, 'enamel', 'held'));
   }
 
   const trayBase: V3 = [X.press, 0.3, 2.5];
@@ -124,7 +115,6 @@ export function deriveView(s: SimState, o: ViewOpts): ViewModel {
   let ram = 0;
   if (s.flight) ram = r ? (now - s.flight.startedAt >= TIMING.travel ? 1 : 0) : ramAt(now - s.flight.startedAt);
   else if (lc && !r && now - lc.at < 450) ram = 1 - easeOut((now - lc.at) / 450);
-  else if (!live && s.rollback) ram = ramAt(s.rollback.progress * (TIMING.travel + TIMING.press));
 
   // boom
   let boom = 0;

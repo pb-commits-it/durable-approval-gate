@@ -1,0 +1,12 @@
+# DRAFT, for deployment later. @TICK_INTERVAL_SECONDS@ is still to be measured (ADR 0014). The coordinator is started
+# with the same value (its --tick-interval), and /healthz goes stale after two intervals without a tick.
+[Unit]
+Description=Schedule ticks for the durable approval gate coordinator
+
+[Timer]
+OnBootSec=@TICK_INTERVAL_SECONDS@
+OnUnitActiveSec=@TICK_INTERVAL_SECONDS@
+Unit=field-durable-approval-gate-tick.service
+
+[Install]
+WantedBy=timers.target

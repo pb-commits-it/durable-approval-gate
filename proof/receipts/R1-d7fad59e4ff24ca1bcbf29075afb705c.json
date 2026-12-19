@@ -1,0 +1,205 @@
+{
+  "acknowledged": [
+    "A-1035",
+    "A-1038",
+    "A-1041",
+    "A-1042",
+    "A-1043"
+  ],
+  "case": "R1",
+  "environment": {
+    "ci": {
+      "attempt": "1",
+      "event": "push",
+      "job": "killtest",
+      "ref": "refs/heads/main",
+      "url": "https://github.com/pb-commits-it/durable-approval-gate/actions/runs/50402207362",
+      "workflow": "ci"
+    },
+    "commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "filesystem": "ext4",
+    "head_commit": "1dfad84456fbd6da12b044af4da09ecc9ad9cc6d",
+    "kernel": "6.8.0-1077-azure",
+    "machine": "x86_64",
+    "runtime": {
+      "implementation": "CPython",
+      "pidfd_available": true,
+      "pidfd_open": true,
+      "pidfd_send_signal": true,
+      "platform": "linux",
+      "python": "3.12.16",
+      "sqlite_compile_options": [
+        "ATOMIC_INTRINSICS=1",
+        "COMPILER=clang-23.1.3",
+        "DEFAULT_AUTOVACUUM",
+        "DEFAULT_CACHE_SIZE=-2000",
+        "DEFAULT_FILE_FORMAT=4",
+        "DEFAULT_JOURNAL_SIZE_LIMIT=-1",
+        "DEFAULT_MMAP_SIZE=0",
+        "DEFAULT_PAGE_SIZE=4096",
+        "DEFAULT_PCACHE_INITSZ=20",
+        "DEFAULT_RECURSIVE_TRIGGERS",
+        "DEFAULT_SECTOR_SIZE=4096",
+        "DEFAULT_SYNCHRONOUS=2",
+        "DEFAULT_WAL_AUTOCHECKPOINT=1000",
+        "DEFAULT_WAL_SYNCHRONOUS=2",
+        "DEFAULT_WORKER_THREADS=0",
+        "DIRECT_OVERFLOW_READ",
+        "ENABLE_DBSTAT_VTAB",
+        "ENABLE_FTS3",
+        "ENABLE_FTS3_PARENTHESIS",
+        "ENABLE_FTS4",
+        "ENABLE_FTS5",
+        "ENABLE_GEOPOLY",
+        "ENABLE_MATH_FUNCTIONS",
+        "ENABLE_PERCENTILE",
+        "ENABLE_RTREE",
+        "MALLOC_SOFT_LIMIT=1024",
+        "MAX_ATTACHED=10",
+        "MAX_COLUMN=2000",
+        "MAX_COMPOUND_SELECT=500",
+        "MAX_DEFAULT_PAGE_SIZE=8192",
+        "MAX_EXPR_DEPTH=1000",
+        "MAX_FUNCTION_ARG=1000",
+        "MAX_LENGTH=1000000000",
+        "MAX_LIKE_PATTERN_LENGTH=50000",
+        "MAX_MMAP_SIZE=0x1000000000",
+        "MAX_PAGE_COUNT=0xfffffffe",
+        "MAX_PAGE_SIZE=65536",
+        "MAX_SCHEMA=10000000",
+        "MAX_SQL_LENGTH=1000000000",
+        "MAX_TRIGGER_DEPTH=1000",
+        "MAX_VARIABLE_NUMBER=32766",
+        "MAX_VDBE_OP=250000000",
+        "MAX_WORKER_THREADS=8",
+        "MUTEX_PTHREADS",
+        "SYSTEM_MALLOC",
+        "TEMP_STORE=1",
+        "THREADSAFE=1"
+      ],
+      "sqlite_version": "3.55.0",
+      "waitid_p_pidfd": true
+    }
+  },
+  "error": null,
+  "expected": "settled",
+  "finished_at": "2026-12-18T22:31:35.316Z",
+  "invariant_violations": [],
+  "observations": [
+    {
+      "action_id": "A-1035",
+      "at": "2026-12-18T22:31:35.229Z",
+      "outcome": "approved",
+      "state": "Approved",
+      "what": "approve_response"
+    },
+    {
+      "action_id": "A-1038",
+      "at": "2026-12-18T22:31:35.231Z",
+      "outcome": "approved",
+      "state": "Approved",
+      "what": "approve_response"
+    },
+    {
+      "action_id": "A-1041",
+      "at": "2026-12-18T22:31:35.234Z",
+      "outcome": "approved",
+      "state": "Approved",
+      "what": "approve_response"
+    },
+    {
+      "action_id": "A-1042",
+      "at": "2026-12-18T22:31:35.236Z",
+      "outcome": "approved",
+      "state": "Approved",
+      "what": "approve_response"
+    },
+    {
+      "action_id": "A-1043",
+      "at": "2026-12-18T22:31:35.238Z",
+      "outcome": "approved",
+      "state": "Approved",
+      "what": "approve_response"
+    },
+    {
+      "at": "2026-12-18T22:31:35.309Z",
+      "rows": [
+        {
+          "n": 6,
+          "worker_run_id": 1
+        },
+        {
+          "n": 5,
+          "worker_run_id": 2
+        }
+      ],
+      "what": "receipts_by_worker"
+    },
+    {
+      "at": "2026-12-18T22:31:35.310Z",
+      "drained": true,
+      "totals": {
+        "balances": {
+          "ACCT-1186": 285800,
+          "ACCT-2290": 38850,
+          "ACCT-3317": 68775,
+          "ACCT-4471": 229000
+        },
+        "last_event_seq": 40,
+        "ledger_entries": 10,
+        "ledger_total_cents": 622425,
+        "receipts": {
+          "applied": 10,
+          "rejected_domain_conflict": 1
+        },
+        "states": {
+          "Applied": 10,
+          "Approved": 0,
+          "DomainConflict": 1,
+          "Expired": 0,
+          "Rejected": 0,
+          "Waiting": 0
+        }
+      },
+      "violations": [],
+      "what": "invariants",
+      "worker_runs": [
+        {
+          "exit_code": 0,
+          "exit_signal": null,
+          "exited_at": "2026-12-18T22:31:35.223Z",
+          "pid": 2062,
+          "start_ticks": 22151,
+          "started_at": "2026-12-18T22:31:35.167Z",
+          "worker_instance_id": "d-f77ef0cc",
+          "worker_run_id": 1
+        },
+        {
+          "exit_code": null,
+          "exit_signal": null,
+          "exited_at": null,
+          "pid": 2064,
+          "start_ticks": 22159,
+          "started_at": "2026-12-18T22:31:35.241Z",
+          "worker_instance_id": "w-a246eb18",
+          "worker_run_id": 2
+        },
+        {
+          "exit_code": 0,
+          "exit_signal": null,
+          "exited_at": "2026-12-18T22:31:35.300Z",
+          "pid": 2065,
+          "start_ticks": 22159,
+          "started_at": "2026-12-18T22:31:35.241Z",
+          "worker_instance_id": "d-7569d24a",
+          "worker_run_id": 3
+        }
+      ]
+    }
+  ],
+  "outcome": "pass",
+  "run_id": "d7fad59e4ff24ca1bcbf29075afb705c",
+  "schema": "approval-gate.killtest.v1",
+  "started_at": "2026-12-18T22:31:35.155Z",
+  "title": "Two workers apply the same approvals"
+}

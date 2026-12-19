@@ -199,6 +199,9 @@ jobs:
   killtest:
     name: killtest
     runs-on: ubuntu-22.04
+    env:
+      # On a pull request, GITHUB_SHA is GitHub's merge preview; receipts also record the pull request's head.
+      KILLTEST_HEAD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,10 +220,20 @@ jobs:
         env:
           KILLTEST_RECEIPTS: ${{ runner.temp }}/receipts
         run: uv run --locked pytest tests/killtest tests/local -ra --basetemp "$RUNNER_TEMP/killtest/pytest"
-      - name: Keep every receipt, failed runs included
+      - name: Recompute the proof summary from these receipts (fails on an invalid receipt)
+        if: always()
+        run: uv run --locked python -m tools.proof "$RUNNER_TEMP/receipts" "$RUNNER_TEMP/proof/approval-gate.proof.v1.json"
+      - name: Keep every receipt, failed runs included (fails if the matrix wrote none)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: approval-gate-killtest-receipts
           path: ${{ runner.temp }}/receipts
+          if-no-files-found: error
+      - name: Keep the proof summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: approval-gate-proof-summary
+          path: ${{ runner.temp }}/proof
           if-no-files-found: error
