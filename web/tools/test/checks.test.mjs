@@ -188,7 +188,7 @@ describe('axe, overflow, reduced motion, unusual input and Lighthouse', () => {
     expect(inputVerdict({ ...base, errors: ['TypeError'] }).pass).toBe(false);
   });
 
-  test('Lighthouse fails below the targets, and with no runs at all', () => {
+  test('Lighthouse gates on each page median, fails with no runs, and lists single misses as notes', () => {
     const run = { page: 'hero', run: 1, performance: 1, lcp: 1400, cls: 0, tbt: 0 };
     expect(lighthouseVerdict([run]).pass).toBe(true);
     expect(lighthouseVerdict([{ ...run, performance: 0.92 }]).pass).toBe(false);
@@ -196,5 +196,14 @@ describe('axe, overflow, reduced motion, unusual input and Lighthouse', () => {
     expect(lighthouseVerdict([{ ...run, cls: 0.05 }]).pass).toBe(false);
     expect(lighthouseVerdict([{ ...run, lcp: 2600 }]).pass).toBe(false);
     expect(lighthouseVerdict([]).pass).toBe(false);
+    // One cold run below target among five: the median holds, so it passes, and the run is still reported.
+    const five = [0.91, 1, 0.99, 0.99, 0.99].map((performance, i) => ({ ...run, run: i + 1, performance, tbt: i ? 0 : 385 }));
+    const v = lighthouseVerdict(five);
+    expect(v.pass).toBe(true);
+    expect(v.notes).toEqual(['hero run 1: performance 91', 'hero run 1: TBT 385 ms']);
+    // A bad median fails, whichever page it is on.
+    const slow = [0.9, 0.9, 1].map((performance, i) => ({ ...run, page: 'console', run: i + 1, performance }));
+    expect(lighthouseVerdict([...five, ...slow]).pass).toBe(false);
+    expect(lighthouseVerdict([...five, ...slow]).problems).toEqual(['console median of 3: performance 90']);
   });
 });
